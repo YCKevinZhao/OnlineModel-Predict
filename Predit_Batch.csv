@@ -1,0 +1,8 @@
+# Predit_Batch input template.
+# Lines starting with # are comments and are ignored by Predit_Batch.py.
+# Required columns:
+# - smiles: solute SMILES.
+# - solvent: solvent SMILES.
+# Optional columns such as sample_id are allowed and will be copied to the prediction output.
+sample_id,smiles,solvent
+sample_1,F[B-]1(F)n2c(ccc2-c2ccccc2)C(c2ccc(I)cc2)=C2C=CC(c3ccccc3)=[N+]21,ClC(Cl)Cl
