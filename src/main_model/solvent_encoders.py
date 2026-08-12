@@ -14,9 +14,9 @@ from rdkit.Chem import Descriptors, rdFingerprintGenerator
 CGSD_NAMES = ["ET30", "SA", "SB", "SdP", "SP"]
 
 
-# =========================================================
-# 1) 
-# =========================================================
+
+
+
 def canonicalize_smiles(smiles: Optional[str]) -> Optional[str]:
     """ SMILES ； None。"""
     if smiles is None:
@@ -60,9 +60,9 @@ def _to_float32_1d(x: Sequence[float] | np.ndarray) -> np.ndarray:
     return np.asarray(x, dtype=np.float32).reshape(-1)
 
 
-# =========================================================
-# 2) Morgan fingerprint
-# =========================================================
+
+
+
 def morgan_fingerprint(
     smiles: Optional[str],
     radius: int = 4,
@@ -85,9 +85,9 @@ def morgan_fingerprint(
     return out.astype(np.float32, copy=False)
 
 
-# =========================================================
-# 3) RDKit descriptors
-# =========================================================
+
+
+
 DEFAULT_RDKIT_DESCRIPTOR_NAMES = [
     name
     for name, fn in Descriptors._descList
@@ -138,9 +138,9 @@ def rdkit_descriptors(
     return _to_float32_1d(values)
 
 
-# =========================================================
-# 4) CGSD 
-# =========================================================
+
+
+
 @dataclass
 class CGSDTable:
     by_smiles: Dict[str, np.ndarray]
@@ -239,9 +239,9 @@ class CGSDTable:
         )
 
 
-# =========================================================
-# 5) 
-# =========================================================
+
+
+
 def _normalize_include(include: str | Sequence[str] | None, solvent_mode: Optional[str] = None) -> list[str]:
     source = include if include is not None else solvent_mode
     if source is None:
@@ -346,7 +346,7 @@ def encode_and_concat_solvent_features(
     rk = dict(rdkit_kwargs or {})
     ck = dict(cgsd_kwargs or {})
 
-    # ， kwargs 
+
     if "radius" not in mk:
         mk["radius"] = morgan_radius
     if "n_bits" not in mk:

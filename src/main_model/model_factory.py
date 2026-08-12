@@ -14,9 +14,9 @@ from define import FlexibleTransformerEncoder, FlexibleGATEncoder
 from early_stopping import EarlyStopping
 
 
-# ============================================================
-# 0. Device 
-# ============================================================
+
+
+
 def get_preferred_device(explicit_device: str | torch.device | None = None) -> torch.device:
     if explicit_device is not None:
         return torch.device(explicit_device)
@@ -42,9 +42,9 @@ def ensure_same_device(*modules) -> torch.device:
     return first
 
 
-# ============================================================
-# 1. - token-level Self-Attention 
-# ============================================================
+
+
+
 class SoluteSolventSelfAttentionFusion(nn.Module):
     """
      tokens  tokens  token-level Self-Attention。
@@ -90,8 +90,8 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
                 f"attention_heads={self.attention_heads} 。"
             )
 
-        # token ， flatten。
-        #  CLS pooling； mean 。
+
+
         if self.output_mode in {"flatten", "flat"}:
             self.output_mode = "cls"
         if self.output_mode not in {"cls", "mean", "masked_mean"}:
@@ -112,7 +112,7 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
             nn.ReLU(),
         )
 
-        #  token ， CLS token。
+
         self.cls_token = nn.Parameter(torch.zeros(1, 1, self.attention_dim))
         self.solute_type_embedding = nn.Parameter(torch.zeros(1, 1, self.attention_dim))
         self.solvent_type_embedding = nn.Parameter(torch.zeros(1, 1, self.attention_dim))
@@ -145,7 +145,7 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
 
     @staticmethod
     def _masked_mean(tokens: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        # tokens: [B, L, D], mask: [B, L]，True  token。
+
         mask_f = mask.to(device=tokens.device, dtype=tokens.dtype).unsqueeze(-1)
         denom = mask_f.sum(dim=1).clamp(min=1.0)
         return (tokens * mask_f).sum(dim=1) / denom
@@ -200,7 +200,7 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
             tokens = torch.cat([cls, tokens], dim=1)
             mask = torch.cat([cls_mask, mask], dim=1)
 
-        # TransformerEncoder  src_key_padding_mask=True 。
+
         tokens = self.encoder(tokens, src_key_padding_mask=~mask)
 
         if self.output_mode == "cls":
@@ -280,8 +280,8 @@ class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
         edge_attr=None,
         return_node_embeddings: bool = False,
     ):
-        #  graph_encoder  atom-level node tokens；
-        #  graph_emb， readout。
+
+
         _, node_emb = self.graph_encoder(
             data=data,
             x=x,
@@ -319,9 +319,9 @@ class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
         return graph_emb
 
 
-# ============================================================
-# 2. 
-# ============================================================
+
+
+
 def _infer_solvent_feat_dim(sample_batch) -> int:
     if hasattr(sample_batch, "solvent_feat"):
         feat = sample_batch.solvent_feat
@@ -341,9 +341,9 @@ def _infer_solvent_graph_in_dim(sample_batch) -> int:
     return int(sample_batch.solvent_x.size(1))
 
 
-# ============================================================
-# 2-online. Online MORE / Mole-BERT GNN encoder
-# ============================================================
+
+
+
 def _safe_torch_load(path: str | Path, map_location: torch.device):
     """ PyTorch  .pth。"""
     try:
@@ -414,7 +414,7 @@ def _load_more_encoder_weights(model: nn.Module, weight_path: str | Path, device
     for name, sd in _make_state_dict_candidates(raw_state_dict):
         try:
             model.load_state_dict(sd, strict=True)
-            print(f"[Online MORE] {name}, strict=True")
+            print(f"[Online MORE] ：{name}，strict=True")
             return
         except RuntimeError:
             result = model.load_state_dict(sd, strict=False)
@@ -425,28 +425,28 @@ def _load_more_encoder_weights(model: nn.Module, weight_path: str | Path, device
                 best = (score, name, sd, missing_keys, unexpected_keys)
 
     if best is None:
-        raise RuntimeError("[Online MORE] No compatible state_dict was found.")
+        raise RuntimeError("[Online MORE] ： state_dict。")
 
     score, name, sd, missing_keys, unexpected_keys = best
     if len(missing_keys) > 0:
         msg = [
-            "[Online MORE] Could not load GNN encoder weights.",
-            f"candidate: {name}",
-            f"missing_keys: {len(missing_keys)}",
-            "first 20 missing_keys:",
+            "[Online MORE] ： GNN encoder 。",
+            f"：{name}",
+            f"missing_keys ：{len(missing_keys)}",
+            " 20  missing_keys：",
             *[f"  {k}" for k in missing_keys[:20]],
         ]
         raise RuntimeError("\n".join(msg))
 
     model.load_state_dict(sd, strict=False)
-    print(f"[Online MORE] {name}, strict=False")
+    print(f"[Online MORE] ：{name}，strict=False")
 
     if len(unexpected_keys) > 0:
-        print("[Online MORE] Ignored unexpected decoder keys.")
+        print("[Online MORE] ， decoder。")
         for k in unexpected_keys[:20]:
             print("  ", k)
         if len(unexpected_keys) > 20:
-            print(f"  ... {len(unexpected_keys) - 20} more")
+            print(f"  ...  {len(unexpected_keys) - 20} ")
 
 
 def _more_graph_dim(num_layer: int, emb_dim: int, jk: str) -> int:
@@ -536,7 +536,7 @@ class OnlineMOREGraphEncoder(nn.Module):
 
         start_layer = self.num_layer - self.unfrozen_layers
 
-        #  GNN ， embedding， more_frozen=False。
+
         if self.unfrozen_layers == self.num_layer:
             self._set_module_requires_grad(self.more_encoder, True)
             return
@@ -564,7 +564,7 @@ class OnlineMOREGraphEncoder(nn.Module):
 
     def train(self, mode: bool = True):
         super().train(mode)
-        #  MORE ， frozen BatchNorm  train() 。
+
         self._apply_training_mode_policy(mode)
         return self
 
@@ -662,9 +662,9 @@ class GraphTransformerOnlineMOREAdapterGTConcatEncoder(nn.Module):
         return out
 
 
-# ============================================================
-# 4. Scheduler
-# ============================================================
+
+
+
 def _build_scheduler(optimizer: torch.optim.Optimizer, cfg):
     enabled = bool(getattr(cfg, "LR_SCHEDULER_ENABLED", True))
     if not enabled:
@@ -697,9 +697,9 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, cfg):
     )
 
 
-# ============================================================
-# 6.  encoder 
-# ============================================================
+
+
+
 def _build_graph_transformer_encoder(sample_batch, cfg) -> tuple[FlexibleTransformerEncoder, int]:
     if not hasattr(sample_batch, "x"):
         raise ValueError("sample_batch  x，。")
@@ -748,7 +748,7 @@ def _normalize_solute_encoder_type(raw_type: str) -> str:
         "graphtransformer": "graph_transformer",
         "graph-transformer": "graph_transformer",
 
-        #  MORE.pth  adapter  Graph Transformer  concat。
+
         "graph_transformer_more_online_ln_adapter_gt_concat": "graph_transformer_more_online_ln_adapter_gt_concat",
         "graph_transformer_online_more_ln_adapter_gt_concat": "graph_transformer_more_online_ln_adapter_gt_concat",
         "online_more_ln_adapter_gt_concat": "graph_transformer_more_online_ln_adapter_gt_concat",
@@ -772,13 +772,13 @@ def _build_mol_encoder(sample_batch, cfg):
     raw_encoder_type = getattr(cfg, "SOLUTE_ENCODER_TYPE", "graph_transformer")
     encoder_type = _normalize_solute_encoder_type(raw_encoder_type)
 
-    #  Graph Transformer
+
     if encoder_type == "graph_transformer":
         graph_encoder, in_dim_mol = _build_graph_transformer_encoder(sample_batch, cfg)
         return graph_encoder, in_dim_mol
 
-    #  MORE.pth ：MORE encoder ，adapter  GT_vec concat。
-    #  frozen=True， MORE.pth 。
+
+
     if encoder_type == "graph_transformer_more_online_ln_adapter_gt_concat":
         graph_encoder, in_dim_mol = _build_graph_transformer_encoder(sample_batch, cfg)
         more_weight_path = getattr(cfg, "MORE_WEIGHT_PATH", None)
@@ -813,9 +813,9 @@ def _build_mol_encoder(sample_batch, cfg):
     )
 
 
-# ============================================================
-# 7.  encoder 
-# ============================================================
+
+
+
 def _build_solvent_graph_encoder(sample_batch, cfg):
     in_dim_solvent = _infer_solvent_graph_in_dim(sample_batch)
     encoder_type = str(getattr(cfg, "SOLVENT_GRAPH_ENCODER_TYPE", "transformer")).strip().lower()
@@ -871,9 +871,9 @@ def _infer_node_dim_from_encoder(encoder, encoder_name: str) -> int:
     return int(hidden_dims[-1])
 
 
-# ============================================================
-# 8. build_system
-# ============================================================
+
+
+
 def build_system(sample_batch, cfg) -> SimpleNamespace:
     mol_encoder, in_dim_mol = _build_mol_encoder(sample_batch, cfg)
 
@@ -885,7 +885,7 @@ def build_system(sample_batch, cfg) -> SimpleNamespace:
     if use_solvent_graph_encoder:
         sol_encoder, in_dim_sol, use_solvent_edge_attr = _build_solvent_graph_encoder(sample_batch, cfg)
     else:
-        # ： batch.solvent_feat， ECFP / MorganFP / RDKit 。
+
         in_dim_sol = _infer_solvent_feat_dim(sample_batch)
         sol_encoder = nn.Identity().to(cfg.DEVICE)
         use_solvent_edge_attr = False
@@ -920,7 +920,7 @@ def build_system(sample_batch, cfg) -> SimpleNamespace:
             output_mode=str(getattr(cfg, "FUSION_OUTPUT_MODE", "mean")),
         ).to(cfg.DEVICE)
 
-        # ：solute_vec + solvent_vec + interaction_vec
+
         mlp_input_dim = int(mol_encoder.graph_dim) + int(in_dim_sol) + int(fusion_encoder.out_dim)
     else:
         if raw_fusion_type not in {"concat", "cat", "none", ""}:
@@ -947,7 +947,7 @@ def build_system(sample_batch, cfg) -> SimpleNamespace:
     if use_fusion_self_attention:
         modules_for_device.append(fusion_encoder)
 
-    #  cfg.DEVICE。
+
     modules_for_device = [m.to(cfg.DEVICE) for m in modules_for_device]
     mol_encoder = modules_for_device[0]
     mlp = modules_for_device[1]

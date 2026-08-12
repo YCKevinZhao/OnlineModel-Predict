@@ -15,7 +15,7 @@
    ： MAIN_MODEL_ROOT ；
    ，。
 3.  checkpoint  target_mean / target_std， checkpoint cfg  TRAIN_CSV 。
-    Train_AE_i.csv 。
+    data/splits/deployment/deployment.csv  cv_fold 。
 """
 
 from __future__ import annotations
@@ -44,9 +44,9 @@ def _log(message: str) -> None:
     print(message, flush=True)
 
 
-# =========================
-# 1. 
-# =========================
+
+
+
 
 _ENV_ROOT_KEYS = (
     "MAIN_MODEL_ROOT",
@@ -80,15 +80,15 @@ def _candidate_roots(checkpoint_path: Optional[str] = None) -> list[Path]:
         if val:
             roots.append(Path(val))
 
-    # ：，。
+
     roots.append(Path.cwd())
 
-    # model_interface.py ：，。
+
     roots.append(Path(__file__).resolve().parent)
 
-    # checkpoint ：
-    #  MainProject/Final_HPO30_T030_AE_5fold/AE_1/best_by_val_r2.pt，
-    # Train_AE_1.csv  MORE.pth 。
+
+
+
     if checkpoint_path:
         ckpt = Path(checkpoint_path).expanduser()
         if not ckpt.is_absolute():
@@ -101,9 +101,9 @@ def _candidate_roots(checkpoint_path: Optional[str] = None) -> list[Path]:
 
 def _insert_candidate_roots(checkpoint_path: Optional[str] = None) -> list[Path]:
     roots = _candidate_roots(checkpoint_path)
-    # Earlier candidates are more authoritative. In particular, MAIN_MODEL_ROOT
-    # should win over this adapter directory when both contain main-model module
-    # names such as data_loading.py/model_factory.py/trainer.py.
+
+
+
     for root in reversed(roots):
         s = str(root)
         sys.path[:] = [existing for existing in sys.path if existing != s]
@@ -137,9 +137,9 @@ def _import_main_modules(checkpoint_path: Optional[str] = None):
     return dl, mf, tr, PyGDataLoader
 
 
-# =========================
-# 2. noGT / adapter_only 
-# =========================
+
+
+
 
 _PATCHED_MORE_ONLY = False
 _ORIGINAL_BUILD_MOL_ENCODER = None
@@ -147,7 +147,7 @@ _ORIGINAL_BUILD_MOL_ENCODER = None
 
 class _GraphTransformerOnlineMOREAdapterOnlyEncoder(nn.Module):
     """
-     invoke_hpo_common.py / invoke_More_Only_0.py  adapter_only ：
+     run_model_training_workflow.py  adapter_only ：
     - mol_vec  online MORE graph vector  LayerNorm adapter ；
     -  Graph Transformer  atom tokens， token-level fusion self-attention 。
     """
@@ -189,7 +189,7 @@ def _needs_more_only_patch(solute_encoder_type: object) -> bool:
 
 def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
     """
-     HPO noGT / adapter_only  invoke_hpo_common.py  monkey patch 。
+     HPO noGT / adapter_only  run_model_training_workflow.py  monkey patch 。
      checkpoint  invoke ， patch。
     """
     global _PATCHED_MORE_ONLY, _ORIGINAL_BUILD_MOL_ENCODER
@@ -248,9 +248,9 @@ def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
     _PATCHED_MORE_ONLY = True
 
 
-# =========================
-# 3. checkpoint / cfg / 
-# =========================
+
+
+
 
 
 def _torch_load(path: str | Path, map_location):
@@ -414,7 +414,7 @@ def _infer_architecture_from_checkpoint_state(ckpt: dict, cfg_dict: dict, raw_cf
     if not has_more:
         return
 
-    # checkpoint  mol_encoder  MORE ； MORE.pth。
+
     cfg_dict["ALLOW_MISSING_MORE_WEIGHT_FOR_CHECKPOINT_LOAD"] = True
 
     if _cfg_value_missing(raw_cfg, "SOLUTE_ENCODER_TYPE"):
@@ -430,7 +430,7 @@ def _infer_architecture_from_checkpoint_state(ckpt: dict, cfg_dict: dict, raw_cf
             else:
                 cfg_dict["SOLUTE_ENCODER_TYPE"] = "graph_transformer_more_online_ln_adapter_gt_concat"
         else:
-            # ， model_factory  gt_concat。
+
             cfg_dict["SOLUTE_ENCODER_TYPE"] = "graph_transformer_more_online_ln_adapter_gt_concat"
 
 
@@ -471,6 +471,30 @@ def _resolve_existing_path(
         if item.exists():
             return str(item)
 
+    legacy_name = p.name.lower()
+    replacement_name: Optional[str] = None
+    if legacy_name in {"development.csv", "flair_db.csv"} or re.fullmatch(
+        r"(?:train|validation)_fold_\d+\.csv", p.name, flags=re.IGNORECASE
+    ):
+        replacement_name = "deployment.csv"
+    elif legacy_name == "holdout_test.csv":
+        replacement_name = "deployment_test.csv"
+
+    if replacement_name is not None:
+        fallback_candidates = [item.parent / replacement_name for item in candidates]
+        fallback_candidates.extend(item.parent / "deployment" / replacement_name for item in candidates)
+        for root in list(extra_roots) + _candidate_roots(str(checkpoint_path) if checkpoint_path else None):
+            fallback_candidates.extend(
+                [
+                    root / replacement_name,
+                    root / "data" / "splits" / replacement_name,
+                    root / "data" / "splits" / "deployment" / replacement_name,
+                ]
+            )
+        for item in _unique_paths(fallback_candidates):
+            if item.exists():
+                return str(item)
+
     if required:
         tried = "\n".join([f"  - {c}" for c in candidates])
         raise FileNotFoundError(
@@ -484,6 +508,7 @@ def _default_cfg_dict() -> dict:
         "TRAIN_CSV": "Train.csv",
         "VAL_CSV": "Val.csv",
         "TEST_CSV": "Test.csv",
+        "CV_FOLD": None,
         "BATCH_SIZE": 1,
         "EPOCHS": 1,
         "MIN_EPOCHS": 1,
@@ -589,9 +614,16 @@ def _cfg_from_checkpoint(ckpt: dict, checkpoint_path: str, device: torch.device)
 
     _infer_architecture_from_checkpoint_state(ckpt, cfg_dict, raw_cfg)
 
+    if _cfg_value_missing(cfg_dict, "CV_FOLD"):
+        for value in (raw_cfg.get("TRAIN_CSV"), raw_cfg.get("VAL_CSV"), checkpoint_path):
+            match = re.search(r"fold[_ -]*0*(\d+)", str(value or ""), flags=re.IGNORECASE)
+            if match:
+                cfg_dict["CV_FOLD"] = int(match.group(1))
+                break
+
     roots = _candidate_roots(checkpoint_path)
 
-    # 、， Windows  DataLoader 。
+
     cfg_dict["DEVICE"] = device
     cfg_dict["BATCH_SIZE"] = 1
     cfg_dict["NUM_WORKERS"] = 0
@@ -603,7 +635,7 @@ def _cfg_from_checkpoint(ckpt: dict, checkpoint_path: str, device: torch.device)
         cfg_dict.get("ALLOW_MISSING_MORE_WEIGHT_FOR_CHECKPOINT_LOAD", False)
     )
 
-    # 。TRAIN_CSV  target_mean/std；MORE_WEIGHT_PATH  online MORE encoder。
+
     cfg_dict["TRAIN_CSV"] = _resolve_existing_path(
         cfg_dict.get("TRAIN_CSV"),
         checkpoint_path=checkpoint_path,
@@ -637,7 +669,7 @@ def _cfg_from_checkpoint(ckpt: dict, checkpoint_path: str, device: torch.device)
         if resolved_more_path is not None and Path(str(resolved_more_path)).exists():
             cfg_dict["MORE_WEIGHT_PATH"] = resolved_more_path
         elif _checkpoint_has_more_state(ckpt):
-            #  checkpoint  MORE ； MORE.pth  load_state_dict。
+
             cfg_dict["MORE_WEIGHT_PATH"] = None
 
     if cfg_dict.get("GRAPH_TRANSFORMER_READOUT_HEADS") is None:
@@ -648,9 +680,9 @@ def _cfg_from_checkpoint(ckpt: dict, checkpoint_path: str, device: torch.device)
     return SimpleNamespace(**cfg_dict)
 
 
-# =========================
-# 4. target  batch 
-# =========================
+
+
+
 
 
 def _target_stats_from_checkpoint(ckpt: dict) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
@@ -679,12 +711,12 @@ def _load_target_stats(dl, cfg: SimpleNamespace, ckpt: dict, checkpoint_path: st
     train_csv = getattr(cfg, "TRAIN_CSV", None)
     if train_csv is None or not str(train_csv).strip() or not Path(str(train_csv)).exists():
         if mean is not None and std is not None:
-            #  checkpoint  stats，。
+
             dummy = pd.DataFrame()
             return mean, std, dummy
         raise FileNotFoundError(
             " checkpoint  target_mean / target_std， cfg.TRAIN_CSV。\n"
-            " Train_AE_i.csv ， MAIN_MODEL_ROOT。\n"
+            " data/splits/deployment/deployment.csv ， MAIN_MODEL_ROOT。\n"
             f"checkpoint: {checkpoint_path}\n"
             f"cfg.TRAIN_CSV: {train_csv}"
         )
@@ -693,6 +725,8 @@ def _load_target_stats(dl, cfg: SimpleNamespace, ckpt: dict, checkpoint_path: st
         csv_path=str(train_csv),
         solvent_mode=getattr(cfg, "SOLVENT_MODE", "morgan"),
         drop_invalid_solvent_in_graph=bool(getattr(cfg, "DROP_INVALID_SOLVENT_IN_GRAPH", True)),
+        cv_fold=getattr(cfg, "CV_FOLD", None),
+        fold_role="train" if getattr(cfg, "CV_FOLD", None) is not None else None,
     )
 
     if mean is None or std is None:
@@ -767,7 +801,7 @@ def _make_sample_batch_for_build_system(dl, PyGDataLoader, *, cfg: SimpleNamespa
         smiles = str(row[smi_col])
         solvent = str(row[sol_col]) if sol_col in train_df.columns and not pd.isna(row[sol_col]) else ""
     else:
-        # ；。
+
         smiles = "CCO"
         solvent = "O"
     return _make_single_batch(
@@ -781,9 +815,9 @@ def _make_sample_batch_for_build_system(dl, PyGDataLoader, *, cfg: SimpleNamespa
     )
 
 
-# =========================
-# 5. state_dict 
-# =========================
+
+
+
 
 
 def _strip_module_prefix(state_dict: dict) -> dict:
@@ -812,9 +846,9 @@ def _set_eval(system: SimpleNamespace) -> None:
 
 
 
-# =========================
-# 5b. ； AE-from-pt 
-# =========================
+
+
+
 
 def _cfg_get(name: str, default=None):
     """ reliability config.py ； default。"""
@@ -850,26 +884,27 @@ def _make_training_cfg(train_csv: str, val_csv: str, test_csv: str, fold_idx: in
         ckpt = _torch_load(resolved_base, map_location=device)
         if not isinstance(ckpt, dict) or "cfg" not in ckpt:
             raise ValueError(f"CV_BASE_CHECKPOINT  cfg  checkpoint: {resolved_base}")
-        # _cfg_from_checkpoint  batch_size  1； CV_* 。
+
         cfg_dict = vars(_cfg_from_checkpoint(ckpt, checkpoint_path=resolved_base, device=device)).copy()
     else:
         cfg_dict = _default_cfg_dict()
         cfg_dict["DEVICE"] = device
 
-    # 
+
     split_type = str(_cfg_get("CV_SPLIT_TYPE", "random")).strip().lower()
     fold_dir = Path(model_dir) / f"{split_type}_5fold" / f"fold_{int(fold_idx)}"
     fold_dir.mkdir(parents=True, exist_ok=True)
     cfg_dict["TRAIN_CSV"] = str(Path(train_csv).resolve())
     cfg_dict["VAL_CSV"] = str(Path(val_csv).resolve())
     cfg_dict["TEST_CSV"] = str(Path(test_csv).resolve())
-    cfg_dict["BEST_PATH"] = str(fold_dir / "best_by_val_r2.pt")
+    cfg_dict["BEST_PATH"] = str(fold_dir / "best_model.pt")
     cfg_dict["LOG_PATH"] = str(fold_dir / "train_log.txt")
     cfg_dict["LOG_CSV_PATH"] = str(fold_dir / "train_log.csv")
     cfg_dict["RUN_IDX"] = int(fold_idx) + 1
+    cfg_dict["CV_FOLD"] = int(fold_idx) + 1
     cfg_dict["TARGET_NAMES"] = ["abs", "emi", "plqy", "em"]
 
-    # ： CV_*  checkpoint/default。
+
     override_map = {
         "EPOCHS": ("CV_EPOCHS", cfg_dict.get("EPOCHS", 2000)),
         "MIN_EPOCHS": ("CV_MIN_EPOCHS", cfg_dict.get("MIN_EPOCHS", 70)),
@@ -895,7 +930,7 @@ def _make_training_cfg(train_csv: str, val_csv: str, test_csv: str, fold_idx: in
     for key, (cv_name, default_value) in override_map.items():
         _set_if_not_none(cfg_dict, key, _cfg_get(cv_name, default_value))
 
-    # ： config.py  None， checkpoint/default；。
+
     arch_override_map = {
         "SOLUTE_ENCODER_TYPE": "CV_SOLUTE_ENCODER_TYPE",
         "MORE_WEIGHT_PATH": "CV_MORE_WEIGHT_PATH",
@@ -941,7 +976,7 @@ def _make_training_cfg(train_csv: str, val_csv: str, test_csv: str, fold_idx: in
     for key, cv_name in arch_override_map.items():
         _set_if_not_none(cfg_dict, key, _cfg_get(cv_name, None))
 
-    # 
+
     cfg_dict["DEVICE"] = device
     cfg_dict["DENOM_EPS"] = float(cfg_dict.get("DENOM_EPS", 1e-8))
     cfg_dict["SEED"] = int(_cfg_get("RANDOM_SEED", cfg_dict.get("SEED", 42))) + int(fold_idx)
@@ -962,9 +997,9 @@ def _set_global_seed(seed: int) -> None:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(int(seed))
 
-# =========================
-# 6. 
-# =========================
+
+
+
 
 
 class MyPredictionModel:
@@ -1056,17 +1091,27 @@ class MyPredictionModel:
                 "nan_value": float(getattr(cfg, "RDKIT_NAN_VALUE", 0.0)),
                 "inf_value": float(getattr(cfg, "RDKIT_INF_VALUE", 0.0)),
             },
+            cv_fold=getattr(cfg, "CV_FOLD", None),
         )
 
         sample_batch = next(iter(train_loader)).to(cfg.DEVICE)
         system = mf.build_system(sample_batch=sample_batch, cfg=cfg)
         metrics = tr.train_experiment(system, train_loader, val_loader, test_loader, cfg)
-        model = cls.load(cfg.BEST_PATH, train_csv_override=cfg.TRAIN_CSV)
+        model = cls.load(
+            cfg.BEST_PATH,
+            train_csv_override=cfg.TRAIN_CSV,
+            cv_fold_override=getattr(cfg, "CV_FOLD", None),
+        )
         model.training_metrics = metrics
         return model, str(cfg.BEST_PATH), metrics, cfg
 
     @classmethod
-    def load(cls, path: str, train_csv_override: Optional[str] = None):
+    def load(
+        cls,
+        path: str,
+        train_csv_override: Optional[str] = None,
+        cv_fold_override: Optional[int] = None,
+    ):
         checkpoint_path = str(Path(path).expanduser())
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _log(f"[MainModel] loading checkpoint: {checkpoint_path}")
@@ -1090,6 +1135,8 @@ class MyPredictionModel:
                 required=True,
                 description=" train_csv_override",
             )
+        if cv_fold_override is not None:
+            cfg.CV_FOLD = int(cv_fold_override)
         more_path_missing = getattr(cfg, "MORE_WEIGHT_PATH", None) in {None, "", "None", "none", "null"}
         fallback_more_path = _cfg_get("CV_MORE_WEIGHT_PATH", None)
         if more_path_missing and fallback_more_path not in {None, "", "None", "none", "null"}:
@@ -1123,7 +1170,7 @@ class MyPredictionModel:
         _load_state(system.mlp, ckpt.get("mlp"), "mlp", strict=True)
 
         if "sol_encoder" in ckpt and ckpt.get("sol_encoder") is not None:
-            #  sol_encoder  strict=False，。
+
             _load_state(system.sol_encoder, ckpt.get("sol_encoder"), "sol_encoder", strict=False)
 
         if getattr(system, "use_fusion_self_attention", False):
@@ -1202,7 +1249,7 @@ class MyPredictionModel:
                 break
             pred_by_name[str(name).lower()] = float(pred_raw[i])
 
-        #  key ；，key 。
+
         return {
             "plqy": float(pred_by_name.get("plqy", np.nan)),
             "emi": float(pred_by_name.get("emi", np.nan)),
@@ -1212,11 +1259,11 @@ class MyPredictionModel:
 
     def save(self, path: str):
         raise NotImplementedError(
-            "； trainer.py  best_by_val_r2.pt。"
+            "； trainer.py  best_model.pt。"
         )
 
 
-#  DummyMultiTaskModel / MyGNNModel 。
+
 DummyMultiTaskModel = MyPredictionModel
 MyGNNModel = MyPredictionModel
 

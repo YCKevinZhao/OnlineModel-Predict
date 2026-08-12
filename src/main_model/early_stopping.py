@@ -28,7 +28,7 @@ class EarlyStopping:
     -  val_r2（mode='max'）
     -  val_loss（mode='min'）
 
-    
+
     ----
     patience : int
          epoch “”。
@@ -139,7 +139,7 @@ class EarlyStopping:
         """
          epoch ，。
 
-        
+
         ----
         score : float
             ， val_r2  val_loss。
@@ -152,7 +152,7 @@ class EarlyStopping:
         extra_state : dict | None
              checkpoint 。
 
-        
+
         ----
         bool
             True ；False 。
@@ -234,12 +234,12 @@ def load_early_stopping_checkpoint(path: str | Path, map_location: str | torch.d
 
 
 if __name__ == "__main__":
-    # ： val_r2（）
+
     es = EarlyStopping(
         patience=5,
         min_delta=1e-4,
         mode="max",
-        save_path="best_by_val_r2.pt",
+        save_path="best_model.pt",
         verbose=True,
     )
 

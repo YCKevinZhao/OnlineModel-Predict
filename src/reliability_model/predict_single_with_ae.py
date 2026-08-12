@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-import importlib
+import hashlib
 import json
 import os
 import pickle
@@ -33,6 +33,8 @@ from ae_from_pt import (
     predict_csv_with_checkpoint,
 )
 from data_utils import (
+    build_solvent_tanimoto_reference,
+    build_unique_tanimoto_reference,
     extract_features_for_error_model,
     extract_solute_ecfp_features,
     extract_solvent_ecfp_features,
@@ -43,8 +45,15 @@ from data_utils import (
     records_from_dataframe,
     scaffold_novelty,
     scaffold_similarity,
+    solvent_reference_features,
     standardize_columns,
+    tanimoto_neighborhood_features,
 )
+
+import importlib
+
+offline = importlib.import_module("01_generate_offline_features")
+
 
 PROPERTY_DISPLAY_ORDER = ["abs", "emi", "plqy", "em"]
 VARIANCE_COLUMNS = [
@@ -57,32 +66,40 @@ VARIANCE_COLUMNS = [
 ]
 
 
-def install_numpy_module_aliases() -> None:
-    """Map NumPy 2.x private module paths to NumPy 1.x paths when needed."""
-    aliases = {
-        "numpy._core": "numpy.core",
-        "numpy._core.multiarray": "numpy.core.multiarray",
-        "numpy._core._multiarray_umath": "numpy.core._multiarray_umath",
-        "numpy._core.numeric": "numpy.core.numeric",
-        "numpy._core.fromnumeric": "numpy.core.fromnumeric",
-        "numpy._core.umath": "numpy.core.umath",
-    }
-    for alias, target in aliases.items():
-        if alias not in os.sys.modules:
-            os.sys.modules[alias] = importlib.import_module(target)
+def content_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def uses_calibration_feature_cache(ae_bundle: Dict) -> bool:
+    model_name = str(ae_bundle.get("model_name", ""))
+    version = str(ae_bundle.get("version", ""))
+    return (
+        model_name in {
+            "rank_ensemble_top3",
+            "rf_150_leaf1_sqrt_oob",
+            "rf_property_specific_hpo100_24f_ensemble_base",
+        }
+        or version.startswith("ae_pre_rank_ensemble_top3")
+        or version.startswith("ae_pre_rf_leaf1_sqrt_oob")
+        or version.startswith("ae_pre_rf_property_specific_hpo100")
+    )
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Predict Abs/Emi/Plqy/Em and AE for one solute/solvent pair using 5 .pt models and the AE .pkl model."
+        description="Predict Abs/Emi/Plqy/Em and numeric pre_AE for one solute/solvent pair."
     )
     parser.add_argument("--smiles", default=None, help="Solute SMILES. If omitted, the script will ask interactively.")
     parser.add_argument("--solvent", default=None, help="Solvent SMILES. If omitted, the script will ask interactively.")
     parser.add_argument("--split", choices=["random", "scaffold", "ae"], default="ae")
-    parser.add_argument("--best_dir", default="../code_final/Final_HPO30_T030_AE_5fold")
+    parser.add_argument("--best_dir", default="../../models/main_model")
     parser.add_argument(
         "--ae_model",
-        default="models/ae_spearman_optimized_solute_ecfp_from_offline_features_ae.pkl",
+        default="../../models/reliability_model/reliability_rf_property_specific_hpo100_32features_solvent.pkl",
         help="AE pkl model path.",
     )
     parser.add_argument("--offline_csv", default=None, help="Offline AE feature CSV used to build kNN error cache.")
@@ -106,9 +123,9 @@ def fill_interactive_inputs(args: argparse.Namespace) -> argparse.Namespace:
         args.solvent = input(" solvent SMILES: ").strip()
 
     if not args.smiles:
-        raise ValueError("Solute SMILES cannot be empty.")
+        raise ValueError("solute SMILES 。")
     if not args.solvent:
-        raise ValueError("Solvent SMILES cannot be empty.")
+        raise ValueError("solvent SMILES 。")
     return args
 
 
@@ -120,22 +137,6 @@ def resolve_path(path: str | None, default: str | None = None) -> Path:
     if not p.is_absolute():
         p = Path(__file__).resolve().parent / p
     return p.resolve()
-
-
-def discover_checkpoints(best_dir: str, split: str = "ae", expected: int = 5) -> List[str]:
-    root = Path(best_dir)
-    if not root.is_absolute():
-        root = Path(__file__).resolve().parent / root
-    if not root.exists():
-        raise FileNotFoundError(f"Missing checkpoint directory: {root}")
-    prefix = "AE" if split.lower() == "ae" else split
-    paths = []
-    for fold in range(1, expected + 1):
-        path = root / f"{prefix}_{fold}" / "best_by_val_r2.pt"
-        if not path.exists():
-            raise FileNotFoundError(f"Missing checkpoint: {path}")
-        paths.append(str(path.resolve()))
-    return paths
 
 
 def make_query_csv(smiles: str, solvent: str) -> str:
@@ -154,15 +155,16 @@ def make_query_csv(smiles: str, solvent: str) -> str:
 
 
 def load_main_models(split: str, best_dir: str, batch_size: int):
-    checkpoints = discover_checkpoints(best_dir, split=split, expected=5)
+    checkpoints = offline.discover_checkpoints(best_dir, split=split, expected=5)
     loaded = []
     for fold_idx, checkpoint in enumerate(checkpoints, start=1):
-        try:
-            paths = auto_dataset_paths(checkpoint, extra_roots=[".", Path(__file__).resolve().parent])
-        except FileNotFoundError:
-            paths = {"reference_csv": None, "calibration_csv": None, "ae_test_csv": None}
+        paths = auto_dataset_paths(checkpoint, extra_roots=[".", Path(__file__).resolve().parent])
         log(f"[Single Predict] loading main model fold {fold_idx}/5")
-        model = MyPredictionModel.load(checkpoint, train_csv_override=paths["reference_csv"])
+        model = MyPredictionModel.load(
+            checkpoint,
+            train_csv_override=paths["reference_csv"],
+            cv_fold_override=paths["reference_fold"],
+        )
         loaded.append(
             {
                 "fold": fold_idx,
@@ -207,7 +209,7 @@ def build_deploy_cache(
         raise FileNotFoundError(f"Missing offline feature CSV: {offline_csv}")
     needs_solute_ecfp = any(col.startswith("solute_ecfp_") for col in ae_feature_columns)
 
-    checkpoints = discover_checkpoints(best_dir, split=split, expected=5)
+    checkpoints = offline.discover_checkpoints(best_dir, split=split, expected=5)
     reference_infos = []
     for fold_idx, checkpoint in enumerate(checkpoints, start=1):
         paths = auto_dataset_paths(checkpoint, extra_roots=[".", Path(__file__).resolve().parent])
@@ -282,7 +284,7 @@ def build_deploy_cache(
 
 
 def reference_cache_path(split: str, fold_idx: int) -> Path:
-    return Path(__file__).resolve().parent / "models" / f"reference_cache_{split}_fold{fold_idx}.pkl"
+    return Path(__file__).resolve().parents[2] / "results" / "intermediate" / f"reference_cache_{split}_fold{fold_idx}.pkl"
 
 
 def load_or_build_fold_reference(
@@ -300,7 +302,11 @@ def load_or_build_fold_reference(
             return pickle.load(f)
 
     log(f"[Deploy Cache] building reference cache fold {fold_idx}/5")
-    reference = build_reference_info(paths["reference_csv"])
+    reference = build_reference_info(
+        paths["reference_csv"],
+        cv_fold=paths["reference_fold"],
+        fold_role="train" if paths["reference_fold"] is not None else None,
+    )
     reference["solvent_cache"] = None
     item = {
         "fold": fold_idx,
@@ -339,7 +345,7 @@ def load_or_build_deploy_cache(
         best_dir=best_dir,
         offline_csv=offline_csv,
         ae_feature_columns=ae_feature_columns,
-        knn_cache_path=Path(__file__).resolve().parent / f"models/knn_local_error_deploy_cache_{split}.pkl",
+        knn_cache_path=Path(__file__).resolve().parents[2] / "results" / "intermediate" / f"knn_local_error_deploy_cache_{split}.pkl",
         rebuild_reference=rebuild,
     )
     deploy_cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -408,7 +414,12 @@ def ensemble_stats(values: np.ndarray, base_value: float) -> Dict[str, float]:
     }
 
 
-def build_latest_rank_ensemble_cache(offline_csv: Path, train_and_val_csv: Path) -> Dict:
+def build_latest_rank_ensemble_cache(
+    offline_csv: Path,
+    train_and_val_csv: Path,
+    *,
+    ensemble_base: bool,
+) -> Dict:
     if not offline_csv.exists():
         raise FileNotFoundError(f"Missing offline feature CSV: {offline_csv}")
     if not train_and_val_csv.exists():
@@ -417,7 +428,9 @@ def build_latest_rank_ensemble_cache(offline_csv: Path, train_and_val_csv: Path)
     ref_df = standardize_columns(pd.read_csv(train_and_val_csv))
     ref_mols = [mol_from_smiles(smi) for smi in ref_df[config.SMILES_COLUMN].astype(str).tolist()]
     valid_mols = [mol for mol in ref_mols if mol is not None]
-    ref_fps = [get_morgan_fingerprint(mol) for mol in valid_mols]
+    neighbor_smiles_column = "_canonical_smiles" if "_canonical_smiles" in ref_df.columns else config.SMILES_COLUMN
+    ref_fps, ref_scaffolds = build_unique_tanimoto_reference(ref_df[neighbor_smiles_column])
+    solvent_tanimoto_reference = build_solvent_tanimoto_reference(ref_df[config.SOLVENT_COLUMN].tolist())
     scaffold_set = set()
     scaffold_fps = []
     train_and_val_scaffold_counts: Dict[str, int] = {}
@@ -431,6 +444,25 @@ def build_latest_rank_ensemble_cache(offline_csv: Path, train_and_val_csv: Path)
 
     df = pd.read_csv(offline_csv)
     df = df.copy()
+    if ensemble_base:
+        keys = ["property", "row_index"]
+        group_sizes = df.groupby(keys, sort=False).size()
+        if not (group_sizes == 5).all():
+            raise ValueError(
+                "Ensemble deployment cache requires five base-model rows per sample/property; "
+                f"found {group_sizes.value_counts().to_dict()}"
+            )
+        constant_columns = ["split", "smiles", "solvent", "y_true"]
+        for column in constant_columns:
+            if (df.groupby(keys, sort=False)[column].nunique(dropna=False) != 1).any():
+                raise ValueError(f"Column {column} is inconsistent across base-model rows.")
+        grouped = df.groupby(keys, as_index=False, sort=False)
+        sample = grouped[constant_columns].first()
+        prediction = grouped["base_prediction"].mean().rename(columns={"base_prediction": "base_prediction"})
+        df = sample.merge(prediction, on=keys, how="left", validate="one_to_one")
+        df["abs_error"] = np.abs(
+            df["base_prediction"].to_numpy(dtype=float) - df["y_true"].to_numpy(dtype=float)
+        )
     scaffold_by_smiles: Dict[str, str] = {}
 
     def scaffold_for_smiles(smiles: object) -> str:
@@ -451,7 +483,13 @@ def build_latest_rank_ensemble_cache(offline_csv: Path, train_and_val_csv: Path)
             "max": float(sub["abs_error"].max()),
             "std": float(sub["abs_error"].std(ddof=0)),
         }
-        scaffold_stats = sub.groupby("_direct_scaffold")["abs_error"].agg(["count", "mean", "median", "max", "std"])
+        scaffold_stats = sub.groupby("_direct_scaffold")["abs_error"].agg(
+            count="count",
+            mean="mean",
+            median="median",
+            max="max",
+            std=lambda values: float(values.std(ddof=0)),
+        )
         scaffold_solvent_stats = sub.groupby(["_direct_scaffold", "solvent"])["abs_error"].agg(["count", "mean"])
         stats_by_property[prop] = {
             "global": global_stats,
@@ -460,15 +498,22 @@ def build_latest_rank_ensemble_cache(offline_csv: Path, train_and_val_csv: Path)
         }
 
     return {
-        "version": "single_predict_rank_ensemble_cache_v1",
+        "version": "single_predict_rank_ensemble_cache_v6",
+        "base_prediction_type": (
+            "mean_of_5_base_models_before_ae_prediction" if ensemble_base else "individual_base_model"
+        ),
         "offline_csv": str(offline_csv),
+        "offline_csv_sha256": content_sha256(offline_csv),
         "train_and_val_csv": str(train_and_val_csv),
+        "train_and_val_csv_sha256": content_sha256(train_and_val_csv),
         "reference": {
             "mols": valid_mols,
             "fps": ref_fps,
+            "neighbor_scaffolds": ref_scaffolds,
             "scaffold_set": scaffold_set,
             "scaffold_fps": scaffold_fps,
             "scaffold_counts": train_and_val_scaffold_counts,
+            "solvent_tanimoto_reference": solvent_tanimoto_reference,
         },
         "calibration_stats_by_property": stats_by_property,
     }
@@ -480,19 +525,35 @@ def load_or_build_latest_rank_ensemble_cache(
     train_and_val_csv: Path,
     deploy_cache_path: Path,
     rebuild: bool,
+    ensemble_base: bool,
 ) -> Dict:
+    expected_base_type = (
+        "mean_of_5_base_models_before_ae_prediction" if ensemble_base else "individual_base_model"
+    )
     if deploy_cache_path.exists() and not rebuild:
         log(f"[Deploy Cache] loading latest rank-ensemble cache: {deploy_cache_path}")
         with open(deploy_cache_path, "rb") as f:
             cache = pickle.load(f)
-        if cache.get("version") == "single_predict_rank_ensemble_cache_v1":
+        cache_matches_inputs = (
+            cache.get("version") == "single_predict_rank_ensemble_cache_v6"
+            and cache.get("base_prediction_type") == expected_base_type
+            and cache.get("offline_csv_sha256") == content_sha256(offline_csv)
+            and cache.get("train_and_val_csv_sha256") == content_sha256(train_and_val_csv)
+        )
+        if cache_matches_inputs:
             return cache
-        log("[Deploy Cache] cache version mismatches latest rank-ensemble model; rebuilding")
+        log("[Deploy Cache] cache version or source content changed; rebuilding")
 
-    cache = build_latest_rank_ensemble_cache(offline_csv, train_and_val_csv)
+    cache = build_latest_rank_ensemble_cache(
+        offline_csv,
+        train_and_val_csv,
+        ensemble_base=ensemble_base,
+    )
     deploy_cache_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(deploy_cache_path, "wb") as f:
+    tmp_path = deploy_cache_path.with_suffix(deploy_cache_path.suffix + ".tmp")
+    with open(tmp_path, "wb") as f:
         pickle.dump(cache, f)
+    os.replace(tmp_path, deploy_cache_path)
     log(f"[Deploy Cache] saved latest rank-ensemble cache: {deploy_cache_path}")
     return cache
 
@@ -524,6 +585,14 @@ def latest_rank_ensemble_feature_row(
         "base_prediction_fold_std": float(np.std(fold_values, ddof=0)),
         "base_prediction_fold_range": float(np.max(fold_values) - np.min(fold_values)),
     }
+    row.update(
+        tanimoto_neighborhood_features(
+            mol,
+            reference["fps"],
+            reference["neighbor_scaffolds"],
+        )
+    )
+    row.update(solvent_reference_features(solvent, reference["solvent_tanimoto_reference"]))
     stats = cache["calibration_stats_by_property"][prop]
     global_stats = stats["global"]
     scaffold_stats = stats["scaffold"]
@@ -552,38 +621,43 @@ def latest_rank_ensemble_feature_row(
     return row
 
 
-def predict_member_ae(ae_bundle: Dict, prop: str, feature_df: pd.DataFrame) -> List[Dict[str, float | str]]:
-    out = []
+def predict_member_ae(ae_bundle: Dict, prop: str, feature_df: pd.DataFrame) -> List[float]:
+    predictions = []
     for member in ae_bundle["members"]:
         model = ae_bundle["models"][member]["models"][prop]
         pred_log = float(model.predict(feature_df.to_numpy(dtype=float))[0])
         pred_ae = float(inverse_log_error(np.asarray([pred_log]), prop)[0])
-        out.append({"member": member, "predicted_log_ae": pred_log, "predicted_ae": pred_ae})
-    return out
+        predictions.append(pred_ae)
+    return predictions
 
 
 def predict_single(args: argparse.Namespace) -> Dict:
     root = Path(__file__).resolve().parent
     ae_model_path = resolve_path(args.ae_model)
-    offline_csv = resolve_path(args.offline_csv, f"results/offline_ae_features_{args.split}.csv")
-    deploy_cache_path = resolve_path(args.deploy_cache, f"models/single_predict_deploy_cache_{args.split}.pkl")
+    deploy_cache_path = resolve_path(args.deploy_cache, f"../../models/reliability_model/prediction_deploy_cache_{args.split}.pkl")
 
     if not ae_model_path.exists():
         raise FileNotFoundError(f"Missing AE pkl: {ae_model_path}")
-    install_numpy_module_aliases()
     with open(ae_model_path, "rb") as f:
         ae_bundle = pickle.load(f)
 
-    is_rank_ensemble = ae_bundle.get("model_name") == "rank_ensemble_top3" or str(ae_bundle.get("version", "")).startswith(
-        "ae_pre_rank_ensemble_top3"
+    uses_calibration_features = uses_calibration_feature_cache(ae_bundle)
+    base_prediction_type = str(ae_bundle.get("base_prediction_type", "individual_base_model"))
+    ensemble_base = base_prediction_type == "mean_of_5_base_models_before_ae_prediction"
+    offline_default = (
+        ae_bundle.get("calibration_features_csv")
+        if uses_calibration_features
+        else f"../../results/intermediate/offline_ae_features_{args.split}.csv"
     )
-    if is_rank_ensemble:
-        train_and_val_csv = root / "results" / "TrainAndVal.csv"
+    offline_csv = resolve_path(args.offline_csv, offline_default)
+    if uses_calibration_features:
+        train_and_val_csv = root.parents[1] / "data" / "splits" / "deployment" / "deployment.csv"
         deploy_cache = load_or_build_latest_rank_ensemble_cache(
             offline_csv=offline_csv,
             train_and_val_csv=train_and_val_csv,
             deploy_cache_path=deploy_cache_path,
             rebuild=args.rebuild_cache,
+            ensemble_base=ensemble_base,
         )
     else:
         deploy_cache = load_or_build_deploy_cache(
@@ -603,6 +677,7 @@ def predict_single(args: argparse.Namespace) -> Dict:
             "reference_cache_folds": len(deploy_cache.get("reference_infos", [])),
             "knn_properties": sorted(deploy_cache.get("knn_by_property", {}).keys()),
             "model_name": str(ae_bundle.get("model_name", "AE model")),
+            "base_prediction_type": base_prediction_type,
         }
 
     loaded_main = load_main_models(args.split, args.best_dir, args.batch_size)
@@ -611,24 +686,20 @@ def predict_single(args: argparse.Namespace) -> Dict:
     output = {
         "smiles": args.smiles,
         "solvent": args.solvent,
-        "split": args.split,
-        "main_model_predictions_by_fold": main_pred_df.to_dict(orient="records"),
         "properties": {},
-        "ae_model_path": str(ae_model_path),
-        "ae_model_name": str(ae_bundle.get("model_name", "AE model")),
-        "deploy_cache_path": str(deploy_cache_path),
     }
 
     for prop in PROPERTY_DISPLAY_ORDER:
         fold_values = main_pred_df[prop].to_numpy(dtype=float)
         pred_mean = float(np.mean(fold_values))
-        pred_std = float(np.std(fold_values, ddof=0))
-        ae_rows = []
         ae_values = []
-        ae_log_values = []
-        for fold_pos in range(len(main_pred_df)):
-            base_value = float(main_pred_df.loc[fold_pos, prop])
-            if is_rank_ensemble:
+        feature_positions = [None] if ensemble_base else list(range(len(main_pred_df)))
+        for fold_pos in feature_positions:
+            if fold_pos is None:
+                base_value = pred_mean
+            else:
+                base_value = float(main_pred_df.loc[fold_pos, prop])
+            if uses_calibration_features:
                 row = latest_rank_ensemble_feature_row(
                     smiles=args.smiles,
                     solvent=args.solvent,
@@ -638,21 +709,10 @@ def predict_single(args: argparse.Namespace) -> Dict:
                     cache=deploy_cache,
                 )
                 feature_df = pd.DataFrame([row]).reindex(columns=ae_bundle["feature_columns"], fill_value=0.0)
-                member_rows = predict_member_ae(ae_bundle, prop, feature_df)
-                pred_log = float(np.mean([float(item["predicted_log_ae"]) for item in member_rows]))
-                calibrated_ae = float(np.mean([float(item["predicted_ae"]) for item in member_rows]))
-                ae_rows.append(
-                    {
-                        "fold": int(main_pred_df.loc[fold_pos, "fold"]),
-                        "base_prediction": base_value,
-                        "predicted_log_ae": pred_log,
-                        "predicted_ae_raw": calibrated_ae,
-                        "predicted_ae": calibrated_ae,
-                        "calibration_applied": False,
-                        "member_predictions": member_rows,
-                    }
-                )
+                calibrated_ae = float(np.mean(predict_member_ae(ae_bundle, prop, feature_df)))
             else:
+                if fold_pos is None:
+                    raise ValueError("Ensemble-base AE models require the calibration-feature deployment path.")
                 item = deploy_cache["reference_infos"][fold_pos]
                 row = solute_feature_row(item["reference_info"], args.smiles, args.solvent)
                 row["base_prediction"] = base_value
@@ -671,33 +731,11 @@ def predict_single(args: argparse.Namespace) -> Dict:
                     apply_min = apply_min_by_property.get(prop, ae_bundle.get("calibration_apply_min_ae"))
                     if apply_min is None or pred_ae >= float(apply_min):
                         calibrated_ae = raw_calibrated_ae
-                ae_rows.append(
-                    {
-                        "fold": int(item["fold"]),
-                        "base_prediction": base_value,
-                        "predicted_log_ae": pred_log,
-                        "predicted_ae_raw": pred_ae,
-                        "predicted_ae": calibrated_ae,
-                        "calibration_applied": bool(prop in calibrators and calibrated_ae != pred_ae),
-                    }
-                )
-            ae_log_values.append(pred_log)
             ae_values.append(calibrated_ae)
 
         output["properties"][prop] = {
-            "prediction_mean": pred_mean,
-            "prediction_std_across_5pt": pred_std,
-            "prediction_min_across_5pt": float(np.min(fold_values)),
-            "prediction_max_across_5pt": float(np.max(fold_values)),
-            "prediction_by_fold": [
-                {"fold": int(row["fold"]), "prediction": float(row[prop])}
-                for row in main_pred_df[["fold", prop]].to_dict(orient="records")
-            ],
-            "predicted_ae_mean": float(np.mean(ae_values)),
-            "predicted_ae_std": float(np.std(ae_values, ddof=0)),
-            "predicted_log_ae_mean": float(np.mean(ae_log_values)),
-            "ae_calibration_applied": bool(prop in (ae_bundle.get("ae_calibrators") or {})),
-            "ae_by_fold_feature_row": ae_rows,
+            "prediction": pred_mean,
+            "pre_AE": float(np.mean(ae_values)),
         }
     return output
 
@@ -706,25 +744,14 @@ def print_human_readable(result: Dict) -> None:
     print("\n=== Single Molecule Prediction ===")
     print(f"solute : {result['smiles']}")
     print(f"solvent: {result['solvent']}")
-    print("\nProperty predictions are the mean of 5 .pt main models.")
-    model_name = result.get("ae_model_name") or "AE model"
-    print(f"AE is the mean AE predicted by {model_name} over 5 fold-style feature rows.\n")
-    print(f"{'Property':<8} {'Pred_mean':>14} {'Pred_std':>12} {'Pred_min':>12} {'Pred_max':>12} {'Pred_AE':>14} {'AE_std':>12}")
+    print(f"\n{'Property':<8} {'Prediction':>14} {'pre_AE':>14}")
     for prop in PROPERTY_DISPLAY_ORDER:
         item = result["properties"][prop]
         print(
             f"{prop:<8} "
-            f"{item['prediction_mean']:>14.6g} "
-            f"{item['prediction_std_across_5pt']:>12.6g} "
-            f"{item['prediction_min_across_5pt']:>12.6g} "
-            f"{item['prediction_max_across_5pt']:>12.6g} "
-            f"{item['predicted_ae_mean']:>14.6g} "
-            f"{item['predicted_ae_std']:>12.6g}"
+            f"{item['prediction']:>14.6g} "
+            f"{item['pre_AE']:>14.6g}"
         )
-    print("\nModel/cache:")
-    print(f"AE model   : {result.get('ae_model_name', 'AE model')}")
-    print(f"AE pkl      : {result['ae_model_path']}")
-    print(f"deploy cache: {result['deploy_cache_path']}")
 
 
 if __name__ == "__main__":

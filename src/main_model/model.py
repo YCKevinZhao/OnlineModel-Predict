@@ -10,11 +10,11 @@ import torch.nn.functional as F
 from torch_scatter import scatter_add
 from torch_geometric.nn.inits import glorot, zeros
 
-num_atom_type = 120 #including the extra mask tokens
-num_chirality_tag = 8 ## +5
+num_atom_type = 120
+num_chirality_tag = 8
 
-num_bond_type = 24 #including aromatic and self-loop edge, and extra masked tokens ## +18
-num_bond_direction = 7 ## +4
+num_bond_type = 24
+num_bond_direction = 7
 
 class GINConv(MessagePassing):
     """
@@ -22,8 +22,8 @@ class GINConv(MessagePassing):
 
     Args:
         emb_dim (int): dimensionality of embeddings for nodes and edges.
-        embed_input (bool): whether to embed input or not. 
-        
+        embed_input (bool): whether to embed input or not.
+
 
     See https://arxiv.org/abs/1810.00826
     """
@@ -31,7 +31,7 @@ class GINConv(MessagePassing):
         kwargs.setdefault('aggr', aggr)
         self.aggr = aggr
         super(GINConv, self).__init__(**kwargs)
-        #multi-layer perceptron
+
         self.mlp = torch.nn.Sequential(torch.nn.Linear(emb_dim, 2*emb_dim), torch.nn.ReLU(), torch.nn.Linear(2*emb_dim, out_dim))
         self.edge_embedding1 = torch.nn.Embedding(num_bond_type, emb_dim)
         self.edge_embedding2 = torch.nn.Embedding(num_bond_direction, emb_dim)
@@ -40,18 +40,18 @@ class GINConv(MessagePassing):
         torch.nn.init.xavier_uniform_(self.edge_embedding2.weight.data)
 
     def forward(self, x, edge_index, edge_attr):
-        #add self loops in the edge space
+
         edge_index, _ = add_self_loops(edge_index, num_nodes = x.size(0))
 
-        #add features corresponding to self-loop edges.
+
         self_loop_attr = torch.zeros(x.size(0), 2)
-        self_loop_attr[:,0] = 4 #bond type for self-loop edge
+        self_loop_attr[:,0] = 4
         self_loop_attr = self_loop_attr.to(edge_attr.device).to(edge_attr.dtype)
         edge_attr = torch.cat((edge_attr, self_loop_attr), dim = 0)
 
         edge_embeddings = self.edge_embedding1(edge_attr[:,0]) + self.edge_embedding2(edge_attr[:,1])
 
-        # return self.propagate(self.aggr, edge_index, x=x, edge_attr=edge_embeddings)
+
         return self.propagate(edge_index, x=x, edge_attr=edge_embeddings)
 
     def message(self, x_j, edge_attr):
@@ -80,7 +80,7 @@ class GCNConv(MessagePassing):
         self.aggr = aggr
 
     def norm(self, edge_index, num_nodes, dtype):
-        ### assuming that self-loops have been already added in edge_index
+
         edge_weight = torch.ones((edge_index.size(1), ), dtype=dtype,
                                      device=edge_index.device)
         row, col = edge_index
@@ -92,12 +92,12 @@ class GCNConv(MessagePassing):
 
 
     def forward(self, x, edge_index, edge_attr):
-        #add self loops in the edge space
+
         edge_index, _ = add_self_loops(edge_index, num_nodes = x.size(0))
 
-        #add features corresponding to self-loop edges.
+
         self_loop_attr = torch.zeros(x.size(0), 2)
-        self_loop_attr[:,0] = 4 #bond type for self-loop edge
+        self_loop_attr[:,0] = 4
         self_loop_attr = self_loop_attr.to(edge_attr.device).to(edge_attr.dtype)
         edge_attr = torch.cat((edge_attr, self_loop_attr), dim = 0)
 
@@ -105,15 +105,15 @@ class GCNConv(MessagePassing):
 
         norm = self.norm(edge_index, x.size(0), x.dtype)
 
-        # x = self.linear(x)
+
 
         return self.propagate(edge_index, x=x, edge_attr=edge_embeddings, norm=norm)
-        # return self.propagate(self.aggr, edge_index, x=x, edge_attr=edge_embeddings, norm = norm)
+
 
     def message(self, x_j, edge_attr, norm):
         return norm.view(-1, 1) * (x_j + edge_attr)
-    
-    # added
+
+
     def update(self, aggr_out):
         return self.linear(aggr_out)
 
@@ -148,12 +148,12 @@ class GATConv(MessagePassing):
 
     def forward(self, x, edge_index, edge_attr):
 
-        #add self loops in the edge space
+
         edge_index, _ = add_self_loops(edge_index, num_nodes = x.size(0))
 
-        #add features corresponding to self-loop edges.
+
         self_loop_attr = torch.zeros(x.size(0), 2)
-        self_loop_attr[:,0] = 4 #bond type for self-loop edge
+        self_loop_attr[:,0] = 4
         self_loop_attr = self_loop_attr.to(edge_attr.device).to(edge_attr.dtype)
         edge_attr = torch.cat((edge_attr, self_loop_attr), dim = 0)
 
@@ -195,12 +195,12 @@ class GraphSAGEConv(MessagePassing):
         self.aggr = aggr
 
     def forward(self, x, edge_index, edge_attr):
-        #add self loops in the edge space
+
         edge_index, _ = add_self_loops(edge_index, num_nodes = x.size(0))
 
-        #add features corresponding to self-loop edges.
+
         self_loop_attr = torch.zeros(x.size(0), 2)
-        self_loop_attr[:,0] = 4 #bond type for self-loop edge
+        self_loop_attr[:,0] = 4
         self_loop_attr = self_loop_attr.to(edge_attr.device).to(edge_attr.dtype)
         edge_attr = torch.cat((edge_attr, self_loop_attr), dim = 0)
 
@@ -246,7 +246,7 @@ class GNN(torch.nn.Module):
         torch.nn.init.xavier_uniform_(self.x_embedding1.weight.data)
         torch.nn.init.xavier_uniform_(self.x_embedding2.weight.data)
 
-        ###List of MLPs
+
         self.gnns = torch.nn.ModuleList()
         for layer in range(num_layer):
             if gnn_type == "gin":
@@ -258,12 +258,12 @@ class GNN(torch.nn.Module):
             elif gnn_type == "graphsage":
                 self.gnns.append(GraphSAGEConv(emb_dim))
 
-        ###List of batchnorms
+
         self.batch_norms = torch.nn.ModuleList()
         for layer in range(num_layer):
             self.batch_norms.append(torch.nn.BatchNorm1d(emb_dim))
 
-    #def forward(self, x, edge_index, edge_attr):
+
     def forward(self, *argv):
         if len(argv) == 3:
             x, edge_index, edge_attr = argv[0], argv[1], argv[2]
@@ -279,15 +279,15 @@ class GNN(torch.nn.Module):
         for layer in range(self.num_layer):
             h = self.gnns[layer](h_list[layer], edge_index, edge_attr)
             h = self.batch_norms[layer](h)
-            #h = F.dropout(F.relu(h), self.drop_ratio, training = self.training)
+
             if layer == self.num_layer - 1:
-                #remove relu for the last layer
+
                 h = F.dropout(h, self.drop_ratio, training = self.training)
             else:
                 h = F.dropout(F.relu(h), self.drop_ratio, training = self.training)
             h_list.append(h)
 
-        ### Different implementations of Jk-concat
+
         if self.JK == "concat":
             node_representation = torch.cat(h_list, dim = 1)
         elif self.JK == "last":
@@ -300,7 +300,7 @@ class GNN(torch.nn.Module):
             node_representation = torch.sum(torch.cat(h_list, dim = 0), dim = 0)[0]
 
         return node_representation
-    
+
 class GNN_graphpred(torch.nn.Module):
     """
     Extension of GIN to incorporate edge information by concatenation.
@@ -313,7 +313,7 @@ class GNN_graphpred(torch.nn.Module):
         JK (str): last, concat, max or sum.
         graph_pooling (str): sum, mean, max, attention, set2set
         gnn_type: gin, gcn, graphsage, gat
-        
+
     See https://arxiv.org/abs/1810.00826
     JK-net: https://arxiv.org/abs/1806.03536
     """
@@ -330,7 +330,7 @@ class GNN_graphpred(torch.nn.Module):
 
         self.gnn = GNN(num_layer, emb_dim, JK, drop_ratio, gnn_type = gnn_type)
 
-        #Different kind of graph pooling
+
         if graph_pooling == "sum":
             self.pool = global_add_pool
         elif graph_pooling == "mean":
@@ -351,19 +351,19 @@ class GNN_graphpred(torch.nn.Module):
         else:
             raise ValueError("Invalid graph pooling type.")
 
-        #For graph-level binary classification
+
         if graph_pooling[:-1] == "set2set":
             self.mult = 2
         else:
             self.mult = 1
-        
+
         if self.JK == "concat":
             self.graph_pred_linear = torch.nn.Linear(self.mult * (self.num_layer + 1) * self.emb_dim, self.num_tasks)
         else:
             self.graph_pred_linear = torch.nn.Linear(self.mult * self.emb_dim, self.num_tasks)
 
     def from_pretrained(self, model_file, map_location='cpu'):
-        #self.gnn = GNN(self.num_layer, self.emb_dim, JK = self.JK, drop_ratio = self.drop_ratio)
+
         self.gnn.load_state_dict(torch.load(model_file, map_location=map_location, weights_only=True))
 
     def forward(self, *argv):
@@ -379,12 +379,12 @@ class GNN_graphpred(torch.nn.Module):
 
         return self.graph_pred_linear(self.pool(node_representation, batch))
 
-###------------- decoder of node-level pretext task -------------###
+
 class GNNDecoders(torch.nn.Module):
-    ## multiple GNN layer
+
     def __init__(self, hidden_dim, out_dim, JK="last", drop_ratio=0, gnn_type="gin", num_layer=1):
         super().__init__()
-        self._dec_type = gnn_type 
+        self._dec_type = gnn_type
         self.num_layer = num_layer
         self.conv = torch.nn.ModuleList()
         if gnn_type == "gin":
@@ -395,7 +395,7 @@ class GNNDecoders(torch.nn.Module):
             self.dec.append(torch.nn.Linear(hidden_dim, out_dim))
         else:
             raise NotImplementedError(f"{gnn_type}")
-        
+
         for layer in range(num_layer - 1):
             if gnn_type == "gin":
                 self.conv.append(GINConv(out_dim, out_dim, aggr = "add"))
@@ -405,11 +405,11 @@ class GNNDecoders(torch.nn.Module):
                 self.dec.append(torch.nn.Linear(out_dim, out_dim))
             else:
                 raise NotImplementedError(f"{gnn_type}")
-        
-        self.enc_to_dec = torch.nn.Linear(hidden_dim, hidden_dim, bias=False)    
-        self.activation = torch.nn.PReLU() 
+
+        self.enc_to_dec = torch.nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.activation = torch.nn.PReLU()
         self.temp = 0.2
-        
+
     def forward(self, x, edge_index, edge_attr, mask_node_indices):
         if self._dec_type == "linear":
             out = self.dec(x)
@@ -417,21 +417,21 @@ class GNNDecoders(torch.nn.Module):
             x = self.activation(x)
             x = self.enc_to_dec(x)
             x[mask_node_indices] = 0
-            # x[mask_node_indices] = self.dec_token
-            # out = self.conv(x, edge_index, edge_attr)
+
+
             out = x
 
             for layer in range(self.num_layer):
                 out = self.conv[layer](out, edge_index, edge_attr)
-            # out = F.softmax(out, dim=-1) / self.temp
-        return out
-###------------- decoder of node-level pretext task -------------###
 
-############## decoder of graph-level pretext task ##############
+        return out
+
+
+
 class MACCSPredictor(torch.nn.Module):
     def __init__(self, hidden_dim, out_dim, args):
         super().__init__()
-        #Different kind of graph pooling
+
         if args.graph_pooling == "sum":
             self.pool = global_add_pool
         elif args.graph_pooling == "mean":
@@ -451,7 +451,7 @@ class MACCSPredictor(torch.nn.Module):
                 self.pool = Set2Set(hidden_dim, set2set_iter)
         else:
             raise ValueError("Invalid graph pooling type.")
-        
+
         self.pred_layers = torch.nn.Sequential(
             torch.nn.Linear(hidden_dim, 256),
             torch.nn.PReLU(),
@@ -462,16 +462,16 @@ class MACCSPredictor(torch.nn.Module):
     def forward(self, node_rep, batch):
         graph_rep = self.pool(node_rep, batch)
         out = self.pred_layers(graph_rep)
-        
+
         return out
-############## decoder of graph-level pretext task ##############
 
 
-###------------- decoder of graph-level pretext task -------------###
+
+
 class DescriptorPredictor(torch.nn.Module):
     def __init__(self, hidden_dim, out_dim, args):
         super().__init__()
-        #Different kind of graph pooling
+
         if args.graph_pooling == "sum":
             self.pool = global_add_pool
         elif args.graph_pooling == "mean":
@@ -491,7 +491,7 @@ class DescriptorPredictor(torch.nn.Module):
                 self.pool = Set2Set(hidden_dim, set2set_iter)
         else:
             raise ValueError("Invalid graph pooling type.")
-        
+
         self.pred_layers = torch.nn.Sequential(
             torch.nn.Linear(hidden_dim, 256),
             torch.nn.PReLU(),
@@ -502,15 +502,15 @@ class DescriptorPredictor(torch.nn.Module):
     def forward(self, node_rep, batch):
         graph_rep = self.pool(node_rep, batch)
         out = self.pred_layers(graph_rep)
-        
-        return out    
-###------------- decoder of graph-level pretext task -------------###
 
-############## decoder of 3D-level pretext task ##############
+        return out
+
+
+
 class Decoder_DistPreds(torch.nn.Module):
-    def __init__(self, in_dim=300, hidden_dim=128, out_dim=3, args=None): 
+    def __init__(self, in_dim=300, hidden_dim=128, out_dim=3, args=None):
         super().__init__()
-        
+
         self.node_emb = torch.nn.Sequential(
             torch.nn.Linear(in_dim, hidden_dim),
             torch.nn.ReLU(),
@@ -520,13 +520,13 @@ class Decoder_DistPreds(torch.nn.Module):
             torch.nn.Dropout(args.dist_drop),
             torch.nn.Linear(hidden_dim//2, out_dim),
         )
-        
+
     def forward(self, x):
         node_emb = self.node_emb(x)
         out = torch.cdist(node_emb, node_emb)
-        
+
         return out
-############## decoder of 3D-level pretext task ##############
+
 
 if __name__ == "__main__":
     pass

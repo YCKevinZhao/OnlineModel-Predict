@@ -104,6 +104,25 @@ def resolve_path(
     for item in unique:
         if item.exists():
             return str(item.resolve())
+    legacy_name = p.name.lower()
+    replacement_name: Optional[str] = None
+    if legacy_name in {"development.csv", "flair_db.csv"} or re.fullmatch(
+        r"(?:train|validation)_fold_\d+\.csv", p.name, flags=re.IGNORECASE
+    ):
+        replacement_name = "deployment.csv"
+    elif legacy_name == "holdout_test.csv":
+        replacement_name = "deployment_test.csv"
+
+    if replacement_name is not None:
+        fallback_candidates = [item.parent / replacement_name for item in unique]
+        fallback_candidates.extend(item.parent / "deployment" / replacement_name for item in unique)
+        fallback_candidates.extend(root / "data" / "splits" / replacement_name for root in roots)
+        fallback_candidates.extend(
+            root / "data" / "splits" / "deployment" / replacement_name for root in roots
+        )
+        for item in fallback_candidates:
+            if item.exists():
+                return str(item.resolve())
     if required:
         tried = "\n".join(f"  - {x}" for x in unique)
         raise FileNotFoundError(f"Cannot find {description}: {raw}\nTried:\n{tried}")
@@ -116,16 +135,47 @@ def auto_dataset_paths(
     reference_csv: Optional[str] = None,
     ae_test_csv: Optional[str] = None,
     extra_roots: Sequence[str | Path] = (),
-) -> Dict[str, Optional[str]]:
+) -> Dict[str, object]:
     cfg = checkpoint_cfg(checkpoint_path)
+    fold = cfg.get("CV_FOLD")
+    if fold is None:
+        for value in (cfg.get("TRAIN_CSV"), cfg.get("VAL_CSV"), checkpoint_path):
+            match = re.search(r"fold[_ -]*0*(\d+)", str(value or ""), flags=re.IGNORECASE)
+            if match:
+                fold = int(match.group(1))
+                break
     reference = reference_csv or cfg.get("TRAIN_CSV")
     calibration = calibration_csv or cfg.get("VAL_CSV") or cfg.get("TEST_CSV")
     test = ae_test_csv or cfg.get("TEST_CSV")
+    resolved_reference = resolve_path(reference, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=True, description="reference/train CSV")
+    resolved_calibration = resolve_path(calibration, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=True, description="calibration CSV")
+    resolved_test = resolve_path(test, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=False, description="AE test CSV")
+    fold_number = int(fold) if fold is not None else None
     return {
-        "reference_csv": resolve_path(reference, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=True, description="reference/train CSV"),
-        "calibration_csv": resolve_path(calibration, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=True, description="calibration CSV"),
-        "ae_test_csv": resolve_path(test, checkpoint_path=checkpoint_path, extra_roots=extra_roots, required=False, description="AE test CSV"),
+        "reference_csv": resolved_reference,
+        "calibration_csv": resolved_calibration,
+        "ae_test_csv": resolved_test,
+        "cv_fold": fold_number,
+        "reference_fold": fold_number if resolved_reference and Path(resolved_reference).name == "deployment.csv" else None,
+        "calibration_fold": fold_number if resolved_calibration and Path(resolved_calibration).name == "deployment.csv" else None,
     }
+
+
+def read_dataset_view(csv_path: str, cv_fold: Optional[int] = None, fold_role: Optional[str] = None) -> pd.DataFrame:
+    df = pd.read_csv(csv_path)
+    if cv_fold is None:
+        return df
+    role = str(fold_role or "").strip().lower()
+    if "cv_fold" not in df.columns:
+        raise ValueError(f"CSV {csv_path} is missing the cv_fold column required for fold selection.")
+    if role not in {"train", "valid", "validation"}:
+        raise ValueError(f"fold_role must be 'train' or 'valid', got {fold_role!r}.")
+    values = pd.to_numeric(df["cv_fold"], errors="raise").astype(int)
+    mask = values.ne(int(cv_fold)) if role == "train" else values.eq(int(cv_fold))
+    out = df.loc[mask].copy().reset_index(drop=True)
+    if "split" in out.columns:
+        out["split"] = "train" if role == "train" else "valid"
+    return out
 
 
 def resolve_best_dir(best_dir: Optional[str] = "Best") -> Path:
@@ -166,14 +216,14 @@ def resolve_best_dir(best_dir: Optional[str] = "Best") -> Path:
 
 
 def scaffold_fold_number(path: Path) -> int:
-    match = re.search(r"Scaffold[_ -]*(\d+)", str(path), flags=re.IGNORECASE)
+    match = re.search(r"fold[_ -]*(\d+)", str(path), flags=re.IGNORECASE)
     return int(match.group(1)) if match else 9999
 
 
 def discover_scaffold_checkpoints(best_dir: Optional[str] = "Best", expected: int = 5) -> List[str]:
     root = resolve_best_dir(best_dir)
     paths = sorted(
-        root.glob("Scaffold_*/best_by_val_r2.pt"),
+        root.glob("fold_*/best_model.pt"),
         key=lambda p: (scaffold_fold_number(p), str(p)),
     )
     if len(paths) != expected:
@@ -209,13 +259,20 @@ def configured_feature_jobs() -> int:
     return n_jobs
 
 
-def manifest_for_model(model: MyPredictionModel, csv_path: str) -> pd.DataFrame:
+def manifest_for_model(
+    model: MyPredictionModel,
+    csv_path: str,
+    cv_fold: Optional[int] = None,
+    fold_role: Optional[str] = None,
+) -> pd.DataFrame:
     dl = model.dl
     cfg = model.cfg
     return dl.build_manifest_df(
         csv_path=csv_path,
         solvent_mode=getattr(cfg, "SOLVENT_MODE", "morgan"),
         drop_invalid_solvent_in_graph=bool(getattr(cfg, "DROP_INVALID_SOLVENT_IN_GRAPH", True)),
+        cv_fold=cv_fold,
+        fold_role=fold_role,
     )
 
 
@@ -250,8 +307,10 @@ def predict_csv_with_checkpoint(
     csv_path: str,
     output_csv: Optional[str] = None,
     batch_size: int = 256,
+    cv_fold: Optional[int] = None,
+    fold_role: Optional[str] = None,
 ) -> pd.DataFrame:
-    manifest_df = manifest_for_model(model, csv_path)
+    manifest_df = manifest_for_model(model, csv_path, cv_fold=cv_fold, fold_role=fold_role)
     loader = loader_for_manifest(model, manifest_df, batch_size=batch_size)
 
     system = model.system
@@ -322,9 +381,13 @@ def inverse_log_error(log_error: np.ndarray, prop: str) -> np.ndarray:
     return np.maximum(np.exp(np.asarray(log_error, dtype=float)) - eps, 0.0)
 
 
-def build_reference_info(reference_csv: str) -> Dict:
+def build_reference_info(
+    reference_csv: str,
+    cv_fold: Optional[int] = None,
+    fold_role: Optional[str] = None,
+) -> Dict:
     log(f"[Reference] building reference features from {Path(reference_csv).name}")
-    ref_df = pd.read_csv(reference_csv)
+    ref_df = read_dataset_view(reference_csv, cv_fold=cv_fold, fold_role=fold_role)
     return build_reference_info_from_df(ref_df, source=str(Path(reference_csv).resolve()))
 
 
@@ -493,8 +556,16 @@ def train_ae_from_checkpoint(
         reference_csv=reference_csv,
         ae_test_csv=ae_test_csv,
     )
-    model = MyPredictionModel.load(checkpoint_path, train_csv_override=paths["reference_csv"])
-    reference_info = build_reference_info(paths["reference_csv"])
+    model = MyPredictionModel.load(
+        checkpoint_path,
+        train_csv_override=paths["reference_csv"],
+        cv_fold_override=paths["reference_fold"],
+    )
+    reference_info = build_reference_info(
+        paths["reference_csv"],
+        cv_fold=paths["reference_fold"],
+        fold_role="train" if paths["reference_fold"] is not None else None,
+    )
 
     calibration_pred_path = results_dir / "calibration_predictions.csv"
     calibration_pred_df = predict_csv_with_checkpoint(
@@ -502,6 +573,8 @@ def train_ae_from_checkpoint(
         paths["calibration_csv"],
         output_csv=str(calibration_pred_path),
         batch_size=batch_size,
+        cv_fold=paths["calibration_fold"],
+        fold_role="valid" if paths["calibration_fold"] is not None else None,
     )
 
     ae_models: Dict[str, RandomForestRegressor] = {}
@@ -552,10 +625,10 @@ def train_ae_from_checkpoint(
     return summary
 
 
-def combine_reference_csvs(reference_csvs: Sequence[str]) -> pd.DataFrame:
+def combine_reference_csvs(reference_csvs: Sequence[tuple[str, Optional[int]]]) -> pd.DataFrame:
     frames = []
-    for path in reference_csvs:
-        df = pd.read_csv(path)
+    for path, fold in reference_csvs:
+        df = read_dataset_view(path, cv_fold=fold, fold_role="train" if fold is not None else None)
         frames.append(standardize_columns(df))
     if not frames:
         raise ValueError("No reference CSVs to combine.")
@@ -632,15 +705,23 @@ def train_ae_from_scaffold_best(
             extra_roots=extra_roots,
         )
         fold_paths.append(paths)
-        reference_csvs.append(paths["reference_csv"])
+        reference_csvs.append((paths["reference_csv"], paths["reference_fold"]))
         log(f"[Fold {fold_idx}/5] train={paths['reference_csv']}")
         log(f"[Fold {fold_idx}/5] val={paths['calibration_csv']}")
         log(f"[Fold {fold_idx}/5] test={paths['ae_test_csv']}")
 
         log(f"[Fold {fold_idx}/5] loading main checkpoint")
-        model = MyPredictionModel.load(checkpoint_path, train_csv_override=paths["reference_csv"])
+        model = MyPredictionModel.load(
+            checkpoint_path,
+            train_csv_override=paths["reference_csv"],
+            cv_fold_override=paths["reference_fold"],
+        )
         log(f"[Fold {fold_idx}/5] main checkpoint loaded")
-        reference_info = build_reference_info(paths["reference_csv"])
+        reference_info = build_reference_info(
+            paths["reference_csv"],
+            cv_fold=paths["reference_fold"],
+            fold_role="train" if paths["reference_fold"] is not None else None,
+        )
 
         calibration_pred_path = results_dir / f"calibration_predictions_scaffold_{fold_idx}.csv"
         log(f"[Fold {fold_idx}/5] predicting calibration CSV")
@@ -649,6 +730,8 @@ def train_ae_from_scaffold_best(
             paths["calibration_csv"],
             output_csv=str(calibration_pred_path),
             batch_size=batch_size,
+            cv_fold=paths["calibration_fold"],
+            fold_role="valid" if paths["calibration_fold"] is not None else None,
         )
         calibration_pred_df.insert(0, "fold", fold_idx)
         calibration_pred_df.insert(1, "checkpoint_path", checkpoint_path)
@@ -684,8 +767,16 @@ def train_ae_from_scaffold_best(
         if not test_csv or not Path(test_csv).exists():
             continue
         log(f"[Fold {fold_idx}/5] evaluating AE on test CSV")
-        model = MyPredictionModel.load(checkpoint_path, train_csv_override=paths["reference_csv"])
-        reference_info = build_reference_info(paths["reference_csv"])
+        model = MyPredictionModel.load(
+            checkpoint_path,
+            train_csv_override=paths["reference_csv"],
+            cv_fold_override=paths["reference_fold"],
+        )
+        reference_info = build_reference_info(
+            paths["reference_csv"],
+            cv_fold=paths["reference_fold"],
+            fold_role="train" if paths["reference_fold"] is not None else None,
+        )
         test_pred_path = results_dir / f"ae_test_predictions_scaffold_{fold_idx}.csv"
         test_pred_df = predict_csv_with_checkpoint(
             model,
@@ -797,13 +888,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Fit/predict AE model from main-model .pt checkpoint(s); no OOF files are required. "
-            "Running without arguments is equivalent to: fit_scaffold --best_dir Best --split_dir ."
+            "Running without arguments is equivalent to: fit_scaffold --best_dir ../../models/main_model "
+            "--split_dir ../../data/splits/deployment"
         )
     )
     sub = parser.add_subparsers(dest="mode")
 
     fit = sub.add_parser("fit")
-    fit.add_argument("--checkpoint", required=True, help="Path to best_by_val_r2.pt or compatible checkpoint.")
+    fit.add_argument("--checkpoint", required=True, help="Path to best_model.pt or compatible checkpoint.")
     fit.add_argument("--calibration_csv", default=None, help="Defaults to VAL_CSV stored in the checkpoint.")
     fit.add_argument("--reference_csv", default=None, help="Defaults to TRAIN_CSV stored in the checkpoint.")
     fit.add_argument("--ae_test_csv", default=None, help="Optional independent CSV for AE-model evaluation.")
@@ -811,8 +903,12 @@ def parse_args() -> argparse.Namespace:
     fit.add_argument("--batch_size", type=int, default=256)
 
     fit_scaffold = sub.add_parser("fit_scaffold")
-    fit_scaffold.add_argument("--best_dir", default="Best", help="Folder containing Scaffold_1..Scaffold_5/best_by_val_r2.pt. Defaults to ./Best, then ../Best.")
-    fit_scaffold.add_argument("--split_dir", default=".", help="Folder containing Train_Scaffold_i.csv / Val_Scaffold_i.csv / Test_Scaffold_i.csv.")
+    fit_scaffold.add_argument("--best_dir", default="../../models/main_model", help="Folder containing fold_01..fold_05/best_model.pt.")
+    fit_scaffold.add_argument(
+        "--split_dir",
+        default="../../data/splits/deployment",
+        help="Folder containing deployment.csv and deployment_test.csv.",
+    )
     fit_scaffold.add_argument("--output_dir", default=".")
     fit_scaffold.add_argument("--batch_size", type=int, default=256)
 
@@ -825,8 +921,8 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.mode is None:
         args.mode = "fit_scaffold"
-        args.best_dir = "Best"
-        args.split_dir = "."
+        args.best_dir = "../../models/main_model"
+        args.split_dir = "../../data/splits/deployment"
         args.output_dir = "."
         args.batch_size = 256
     return args

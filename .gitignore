@@ -216,3 +216,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Colab runtime assets are distributed as a versioned archive, not through Git.
+/data/splits/deployment/
+/models/main_model/
+/models/pretrained/
+/models/reliability_model/
+/results/intermediate/
+/*.zip
+/*.zip.sha256
