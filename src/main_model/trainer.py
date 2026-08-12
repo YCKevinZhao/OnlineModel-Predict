@@ -133,7 +133,7 @@ def build_x_vec(batch, system: SimpleNamespace) -> torch.Tensor:
     use_fusion = bool(getattr(system, "use_fusion_self_attention", False))
 
     if use_fusion:
-        # ， node tokens。
+
         mol_vec, solute_node_tokens = system.mol_encoder(data=batch, return_node_embeddings=True)
         if solute_node_tokens is None:
             raise ValueError(
@@ -195,10 +195,10 @@ def build_x_vec(batch, system: SimpleNamespace) -> torch.Tensor:
         if interaction_vec.device != work_device or interaction_vec.dtype != work_dtype:
             interaction_vec = interaction_vec.to(device=work_device, dtype=work_dtype, non_blocking=True)
 
-        # ：solute_vec + solvent_vec + token-level interaction_vec -> MLP。
+
         x_vec = torch.cat([mol_vec, sol_vec, interaction_vec], dim=1)
     else:
-        # ： concat  MLP。
+
         x_vec = torch.cat([mol_vec, sol_vec], dim=1)
 
     if x_vec.ndim != 2 or x_vec.size(1) != system.mlp_input_dim:
@@ -622,6 +622,7 @@ def _build_checkpoint_cfg(system: SimpleNamespace, cfg) -> dict:
         "TRAIN_CSV",
         "VAL_CSV",
         "TEST_CSV",
+        "CV_FOLD",
         "BATCH_SIZE",
         "EPOCHS",
         "MIN_EPOCHS",

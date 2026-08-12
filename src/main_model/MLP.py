@@ -10,9 +10,9 @@ import torch.nn as nn
 TARGET_NAMES = ["abs", "emi", "plqy", "em"]
 
 
-# ============================================================
-# 0) 
-# ============================================================
+
+
+
 def get_preferred_device(explicit_device: Optional[str | torch.device] = None) -> torch.device:
     """
      CUDA；，。
@@ -113,9 +113,9 @@ def new_tensor_like(
     return torch.as_tensor(data, device=ref_tensor.device, dtype=dtype)
 
 
-# ============================================================
-# 1) MLP
-# ============================================================
+
+
+
 def init_mlp_weights(m: nn.Module) -> None:
     """
     Linear  Xavier ；bias=0。
@@ -281,9 +281,9 @@ class MultiTaskMLP(nn.Module):
         return torch.cat(outputs, dim=1)
 
 
-# ============================================================
-# 2) ： y / mask
-# ============================================================
+
+
+
 def _ensure_2d_y(y: torch.Tensor) -> torch.Tensor:
     """
      y  [B,4]  [B,1,4]， [B,4]
@@ -348,9 +348,9 @@ def make_effective_mask(
     return base & finite
 
 
-# ============================================================
-# 3) masked MSE Loss： mask=1  y 
-# ============================================================
+
+
+
 def masked_mse_loss(
     pred: torch.Tensor,
     y: torch.Tensor,
@@ -358,8 +358,8 @@ def masked_mse_loss(
 ) -> torch.Tensor:
     """
      masked MSE：
-      -  mask=1  y 
-      -  NaN  0 ， eff_mask 
+      -  mask=1  y
+      -  NaN  0 ， eff_mask
      loss。
     """
     pred = _ensure_2d_y(pred).float()
@@ -469,8 +469,8 @@ def masked_mse_loss_ignore_masked(
     """
      masked MSE 。
      masked MSE：
-      -  mask=1  y_true 
-      - denom_eps / require_nonzero_denom ， masked MSE 
+      -  mask=1  y_true
+      - denom_eps / require_nonzero_denom ， masked MSE
     。
     """
     del denom_eps, require_nonzero_denom
@@ -496,7 +496,7 @@ def relative_mse_loss_ignore_masked(
 
     ：
       - y_mask == 1
-      - y_true 
+      - y_true
       -  require_nonzero_denom=True ， |y_true| > denom_eps
 
      masked_mse_loss_with_stats ：
@@ -552,9 +552,9 @@ def relative_mse_loss_ignore_masked(
     return loss, loss_task, relative_sq_err, eff_mask
 
 
-# ============================================================
-# 4) R²： masked 
-# ============================================================
+
+
+
 def r2_ignore_masked(
     y_pred: torch.Tensor,
     y_true: torch.Tensor,
@@ -606,17 +606,17 @@ def r2_ignore_masked(
     return r2_mean, r2_task, eff_mask.float()
 
 
-# ============================================================
-# 5) detach / cpu 
-# ============================================================
+
+
+
 @torch.no_grad()
 def _detach_to_cpu(x: torch.Tensor) -> Any:
     return x.detach().cpu()
 
 
-# ============================================================
-# 6)  step： model.device
-# ============================================================
+
+
+
 def train_step(
     model: nn.Module,
     x_vec: torch.Tensor,
@@ -723,9 +723,9 @@ def train_step(
     }
 
 
-# ============================================================
-# 7)  /  step： model.device
-# ============================================================
+
+
+
 @torch.no_grad()
 def eval_step(
     model: nn.Module,
@@ -782,9 +782,9 @@ def eval_step(
     }
 
 
-# ============================================================
-# 8) ： CUDA
-# ============================================================
+
+
+
 def build_mlp(
     input_dim: int,
     hidden_dim: int = 512,

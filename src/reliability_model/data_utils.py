@@ -1,4 +1,4 @@
-# data_utils.py
+
 """
 AE 、scaffold split、、 PCA 。
 
@@ -23,7 +23,7 @@ os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem, DataStructs
+from rdkit import Chem, DataStructs, rdBase
 from rdkit.Chem import AllChem, Descriptors
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from sklearn.decomposition import PCA
@@ -57,6 +57,34 @@ FEATURE_NAMES_SOLUTE = [
 
 FEATURE_NAMES_SOLVENT = [f"solvent_ecfp_{i:03d}" for i in range(SOLVENT_ECFP_NBITS)]
 FEATURE_NAMES_SOLUTE_ECFP = [f"solute_ecfp_{i:03d}" for i in range(SOLUTE_ECFP_NBITS)]
+TANIMOTO_NEIGHBOR_FEATURE_NAMES = [
+    "solute_top3_mean_tanimoto",
+    "solute_top5_mean_tanimoto",
+    "solute_neighbor_count_ge_0_5",
+    "solute_neighbor_count_ge_0_7",
+    "solute_neighbor_count_ge_0_8",
+    "solute_top1_top2_tanimoto_gap",
+    "solute_same_scaffold_neighbor_count_ge_0_5",
+    "solute_other_scaffold_neighbor_count_ge_0_5",
+]
+SOLVENT_REFERENCE_FEATURE_NAMES = [
+    "solvent_train_and_val_count",
+    "solvent_max_tanimoto",
+    "solvent_top3_mean_tanimoto",
+    "solvent_top5_mean_tanimoto",
+    "solvent_neighbor_count_ge_0_5",
+    "solvent_neighbor_count_ge_0_7",
+    "solvent_neighbor_count_ge_0_8",
+    "solvent_top1_top2_tanimoto_gap",
+]
+SOLVENT_SCAFFOLD_FEATURE_NAMES = [
+    "solvent_has_murcko_scaffold",
+    "solvent_scaffold_train_and_val_count",
+    "solvent_scaffold_novel",
+    "solvent_scaffold_similarity",
+    "solvent_same_scaffold_neighbor_count_ge_0_5",
+    "solvent_other_scaffold_neighbor_count_ge_0_5",
+]
 
 FOLD_VARIANCE_FEATURE = "fold_variance"
 
@@ -139,7 +167,8 @@ def get_morgan_fingerprint(
 ):
     if mol is None:
         return None
-    return AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+    with rdBase.BlockLogs():
+        return AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
 
 
 def tanimoto(fp1, fp2) -> float:
@@ -158,6 +187,188 @@ def get_scaffold_smiles(mol: Optional[Chem.Mol]) -> str:
         return Chem.MolToSmiles(scaffold, canonical=True)
     except Exception:
         return ""
+
+
+def build_unique_tanimoto_reference(smiles_values: Sequence[object]) -> Tuple[List, List[str]]:
+    """Build one fingerprint per unique canonical solute for neighborhood counts."""
+    fingerprints = []
+    scaffolds = []
+    seen = set()
+    for smiles in smiles_values:
+        mol = mol_from_smiles(smiles)
+        if mol is None:
+            continue
+        canonical = Chem.MolToSmiles(mol, canonical=True)
+        if canonical in seen:
+            continue
+        fingerprint = get_morgan_fingerprint(mol)
+        if fingerprint is None:
+            continue
+        seen.add(canonical)
+        fingerprints.append(fingerprint)
+        scaffolds.append(get_scaffold_smiles(mol))
+    return fingerprints, scaffolds
+
+
+def canonical_smiles(smiles: object) -> str:
+    """Return a canonical SMILES key, or an empty string for invalid input."""
+    mol = mol_from_smiles(smiles)
+    if mol is None:
+        return ""
+    try:
+        return Chem.MolToSmiles(mol, canonical=True)
+    except Exception:
+        return ""
+
+
+def build_solvent_tanimoto_reference(solvent_values: Sequence[object]) -> Dict:
+    """Build exact occurrence counts and one Morgan fingerprint per unique solvent."""
+    counts: Dict[str, int] = {}
+    fingerprints = []
+    fingerprint_scaffolds = []
+    scaffold_counts: Dict[str, int] = {}
+    scaffold_fingerprints = []
+    seen_scaffolds = set()
+    seen = set()
+    for solvent in solvent_values:
+        canonical = canonical_smiles(solvent)
+        if not canonical:
+            continue
+        counts[canonical] = counts.get(canonical, 0) + 1
+        scaffold = get_scaffold_smiles(mol_from_smiles(canonical))
+        if scaffold:
+            scaffold_counts[scaffold] = scaffold_counts.get(scaffold, 0) + 1
+            if scaffold not in seen_scaffolds:
+                scaffold_fingerprint = get_morgan_fingerprint(mol_from_smiles(scaffold))
+                if scaffold_fingerprint is not None:
+                    seen_scaffolds.add(scaffold)
+                    scaffold_fingerprints.append(scaffold_fingerprint)
+        if canonical in seen:
+            continue
+        mol = mol_from_smiles(canonical)
+        fingerprint = get_morgan_fingerprint(mol)
+        if fingerprint is None:
+            continue
+        seen.add(canonical)
+        fingerprints.append(fingerprint)
+        fingerprint_scaffolds.append(scaffold)
+    if not fingerprints:
+        raise ValueError("No valid solvent SMILES were available for the Tanimoto reference.")
+    return {
+        "counts": counts,
+        "fingerprints": fingerprints,
+        "fingerprint_scaffolds": fingerprint_scaffolds,
+        "scaffold_counts": scaffold_counts,
+        "scaffold_set": set(scaffold_counts),
+        "scaffold_fingerprints": scaffold_fingerprints,
+        "n_rows": int(sum(counts.values())),
+        "n_unique": int(len(fingerprints)),
+        "radius": int(FINGERPRINT_RADIUS),
+        "n_bits": int(FINGERPRINT_NBITS),
+    }
+
+
+def solvent_reference_features(solvent: object, reference: Dict) -> Dict[str, float]:
+    """Return exact occurrence count and Tanimoto-neighborhood features for a solvent."""
+    values = {
+        name: 0.0
+        for name in [*SOLVENT_REFERENCE_FEATURE_NAMES, *SOLVENT_SCAFFOLD_FEATURE_NAMES]
+    }
+    canonical = canonical_smiles(solvent)
+    mol = mol_from_smiles(canonical) if canonical else None
+    scaffold = get_scaffold_smiles(mol)
+    count = float(reference.get("counts", {}).get(canonical, 0)) if canonical else 0.0
+    values["solvent_train_and_val_count"] = count
+    values["solvent_has_murcko_scaffold"] = 1.0 if scaffold else 0.0
+    values["solvent_scaffold_train_and_val_count"] = (
+        float(reference.get("scaffold_counts", {}).get(scaffold, 0)) if scaffold else 0.0
+    )
+    values["solvent_scaffold_novel"] = (
+        0.0 if scaffold and scaffold in reference.get("scaffold_set", set()) else 1.0
+    )
+    if scaffold:
+        scaffold_fingerprint = get_morgan_fingerprint(mol_from_smiles(scaffold))
+        reference_scaffold_fingerprints = list(reference.get("scaffold_fingerprints", []))
+        if scaffold_fingerprint is not None and reference_scaffold_fingerprints:
+            values["solvent_scaffold_similarity"] = float(
+                max(DataStructs.BulkTanimotoSimilarity(scaffold_fingerprint, reference_scaffold_fingerprints))
+            )
+
+    fingerprint = get_morgan_fingerprint(mol)
+    reference_fingerprints = list(reference.get("fingerprints", []))
+    if fingerprint is None or not reference_fingerprints:
+        return values
+
+    similarities = np.asarray(
+        DataStructs.BulkTanimotoSimilarity(fingerprint, reference_fingerprints),
+        dtype=float,
+    )
+    top_count = min(5, len(similarities))
+    top = np.partition(similarities, len(similarities) - top_count)[-top_count:]
+    top = np.sort(top)[::-1]
+    near_mask = similarities >= 0.5
+    reference_scaffolds = np.asarray(reference.get("fingerprint_scaffolds", []), dtype=object)
+    same_scaffold_mask = (
+        near_mask & (reference_scaffolds == scaffold)
+        if scaffold and len(reference_scaffolds) == len(similarities)
+        else np.zeros_like(near_mask)
+    )
+    values.update(
+        {
+            "solvent_max_tanimoto": float(top[0]),
+            "solvent_top3_mean_tanimoto": float(top[: min(3, len(top))].mean()),
+            "solvent_top5_mean_tanimoto": float(top.mean()),
+            "solvent_neighbor_count_ge_0_5": float(np.count_nonzero(similarities >= 0.5)),
+            "solvent_neighbor_count_ge_0_7": float(np.count_nonzero(similarities >= 0.7)),
+            "solvent_neighbor_count_ge_0_8": float(np.count_nonzero(similarities >= 0.8)),
+            "solvent_top1_top2_tanimoto_gap": (
+                float(top[0] - top[1]) if len(top) > 1 else float(top[0])
+            ),
+            "solvent_same_scaffold_neighbor_count_ge_0_5": float(np.count_nonzero(same_scaffold_mask)),
+            "solvent_other_scaffold_neighbor_count_ge_0_5": float(
+                np.count_nonzero(near_mask & ~same_scaffold_mask)
+            ),
+        }
+    )
+    return values
+
+
+def tanimoto_neighborhood_features(
+    mol: Optional[Chem.Mol],
+    reference_fingerprints: Sequence,
+    reference_scaffolds: Sequence[str],
+) -> Dict[str, float]:
+    values = {name: 0.0 for name in TANIMOTO_NEIGHBOR_FEATURE_NAMES}
+    fingerprint = get_morgan_fingerprint(mol)
+    if fingerprint is None or not reference_fingerprints:
+        return values
+
+    similarities = np.asarray(
+        DataStructs.BulkTanimotoSimilarity(fingerprint, list(reference_fingerprints)),
+        dtype=float,
+    )
+    top_count = min(5, len(similarities))
+    top = np.partition(similarities, len(similarities) - top_count)[-top_count:]
+    top = np.sort(top)[::-1]
+    near_mask = similarities >= 0.5
+    scaffold = get_scaffold_smiles(mol)
+    scaffold_array = np.asarray(reference_scaffolds, dtype=object)
+    same_scaffold_mask = near_mask & (scaffold_array == scaffold) if scaffold else np.zeros_like(near_mask)
+
+    values.update(
+        {
+            "solute_max_tanimoto": float(top[0]),
+            "solute_top3_mean_tanimoto": float(top[: min(3, len(top))].mean()),
+            "solute_top5_mean_tanimoto": float(top.mean()),
+            "solute_neighbor_count_ge_0_5": float(np.count_nonzero(near_mask)),
+            "solute_neighbor_count_ge_0_7": float(np.count_nonzero(similarities >= 0.7)),
+            "solute_neighbor_count_ge_0_8": float(np.count_nonzero(similarities >= 0.8)),
+            "solute_top1_top2_tanimoto_gap": float(top[0] - top[1]) if len(top) > 1 else float(top[0]),
+            "solute_same_scaffold_neighbor_count_ge_0_5": float(np.count_nonzero(same_scaffold_mask)),
+            "solute_other_scaffold_neighbor_count_ge_0_5": float(np.count_nonzero(near_mask & ~same_scaffold_mask)),
+        }
+    )
+    return values
 
 
 def compute_descriptors(mol: Optional[Chem.Mol]) -> Optional[np.ndarray]:
@@ -264,10 +475,10 @@ def build_reference_cache(
     if len(valid_mols) == 0:
         raise ValueError("reference set 。")
 
-    # Keep RDKit descriptor extraction single-threaded for stability, but avoid
-    # computing descriptors twice and avoid recomputing duplicate molecules. The
-    # final descriptor matrix still preserves duplicate training rows, which is
-    # important for PCA fitting and local-density counts.
+
+
+
+
     unique_mols: Dict[str, Chem.Mol] = {}
     mol_keys = []
     for mol in valid_mols:
@@ -392,9 +603,9 @@ def local_density(
 
 
 def extract_single_molecule_features(mol: Optional[Chem.Mol], cache: Dict, prefix: str) -> Tuple[List[float], List[str]]:
-    # ：， FEATURE_NAMES_*。
-    #  names.extend(...) / names.append(...) ，
-    #  feature_names ，“ 12 、”。
+
+
+
     names = list(FEATURE_NAMES_SOLUTE if prefix == "solute" else FEATURE_NAMES_SOLVENT)
     if mol is None:
         return [0.0, 999.0, 1.0, 0.0, 0.0], names
@@ -450,7 +661,7 @@ def extract_features_for_error_model(
     """/。
 
     base_prediction 。
-    “/”， base_prediction 
+    “/”， base_prediction
      OOD ；，。
     """
     features, names = extract_single_molecule_features(solute_mol, solute_cache, "solute")

@@ -16,8 +16,8 @@ from solvent_encoders import CGSDTable, canonicalize_smiles, encode_and_concat_s
 
 TARGET_COLS = ["abs", "emi", "plqy", "em"]
 SMILES_COL = "smiles"
-SOLVENT_COL = "solvent"              #  solvent SMILES（）
-SOLVENT_RAW_COL = "solvent_raw"      #  solvent ， CGSD 
+SOLVENT_COL = "solvent"
+SOLVENT_RAW_COL = "solvent_raw"
 SAMPLE_ID_COL = "sample_id"
 RAW_ROW_ID_COL = "raw_row_id"
 MANIFEST_REQUIRED_COLS = [
@@ -29,10 +29,10 @@ MANIFEST_REQUIRED_COLS = [
 ] + TARGET_COLS
 
 
-# =========================
-# 0) （ data_loading ， solvent_encoders.py）
-# =========================
-ATOM_TYPES = [1, 5, 6, 7, 8, 9, 14, 15, 16, 17, 35, 53]  # H,B,C,N,O,F,Si,P,S,Cl,Br,I
+
+
+
+ATOM_TYPES = [1, 5, 6, 7, 8, 9, 14, 15, 16, 17, 35, 53]
 ATOM_DEGREES = [0, 1, 2, 3, 4, 5]
 FORMAL_CHARGES = [-2, -1, 0, 1, 2]
 HYBRIDIZATION_TYPES = [
@@ -145,12 +145,12 @@ def smiles_to_graph(smiles: Optional[str]) -> Tuple[torch.Tensor, torch.Tensor, 
     return x, edge_index, edge_attr
 
 
-# =========================
-# 0b) MORE / Mole-BERT  GNN 
-#     ：MORE.pth  GNN  float 。
-#      x[:,0]=atomic number index, x[:,1]=chirality index，
-#     edge_attr[:,0]=bond type index, edge_attr[:,1]=bond direction index。
-# =========================
+
+
+
+
+
+
 MORE_ALLOWABLE_FEATURES = {
     "possible_atomic_num_list": list(range(1, 119)),
     "possible_chirality_list": [
@@ -286,9 +286,9 @@ def _build_more_graph_cache(smiles_series: pd.Series) -> Dict[Optional[str], Tup
     return cache
 
 
-# =========================
-# 1) 
-# =========================
+
+
+
 def _is_missing_value(value) -> bool:
     if value is None:
         return True
@@ -471,9 +471,9 @@ def _resolve_cgsd_table(
     return None
 
 
-# =========================
-# 2) （train-only fit）
-# =========================
+
+
+
 def compute_target_stats(df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
     values = df[TARGET_COLS].to_numpy(dtype=np.float32)
     mean = np.nanmean(values, axis=0).astype(np.float32)
@@ -492,17 +492,31 @@ def standardize_targets(y_np: np.ndarray, mask_np: np.ndarray, mean: np.ndarray,
     return out
 
 
-# =========================
-# 3) manifest / split
-# =========================
+
+
+
 def build_manifest_df(
     csv_path: str,
     solvent_mode: str | Sequence[str] = "morgan",
     drop_invalid_solvent_in_graph: bool = False,
+    cv_fold: Optional[int] = None,
+    fold_role: Optional[str] = None,
 ) -> pd.DataFrame:
     solvent_blocks = _normalize_solvent_blocks(solvent_mode)
 
     df = pd.read_csv(csv_path)
+    if cv_fold is not None:
+        fold = int(cv_fold)
+        role = str(fold_role or "").strip().lower()
+        if "cv_fold" not in df.columns:
+            raise ValueError(f"CSV {csv_path} is missing the cv_fold column required for fold selection.")
+        if role not in {"train", "valid", "validation"}:
+            raise ValueError(f"fold_role must be 'train' or 'valid', got {fold_role!r}.")
+        fold_values = pd.to_numeric(df["cv_fold"], errors="raise").astype(int)
+        mask = fold_values.ne(fold) if role == "train" else fold_values.eq(fold)
+        df = df.loc[mask].copy().reset_index(drop=True)
+        if "split" in df.columns:
+            df["split"] = "train" if role == "train" else "valid"
     required = TARGET_COLS + [SMILES_COL, SOLVENT_COL]
     miss = [c for c in required if c not in df.columns]
     if miss:
@@ -574,14 +588,14 @@ def build_manifest_df(
     df.attrs["invalid_smiles_stats"] = invalid_smiles_stats
 
     print(
-        f"[SMILES Check] {csv_path} | solute skipped={invalid_smiles_stats['solute_skipped_rows']} "
-        f"(invalid={invalid_smiles_stats['solute_invalid_count']}, missing={invalid_smiles_stats['solute_missing_count']})"
+        f"[SMILES Check] {csv_path} |  {invalid_smiles_stats['solute_skipped_rows']}  "
+        f"( {invalid_smiles_stats['solute_invalid_count']} /  {invalid_smiles_stats['solute_missing_count']})"
         + (
-            f" | solvent skipped={invalid_smiles_stats['solvent_skipped_rows']} "
-            f"(invalid={invalid_smiles_stats['solvent_invalid_count']}, missing={invalid_smiles_stats['solvent_missing_count']})"
-            if solvent_smiles_required else " | solvent SMILES not required"
+            f" |  {invalid_smiles_stats['solvent_skipped_rows']}  "
+            f"( {invalid_smiles_stats['solvent_invalid_count']} /  {invalid_smiles_stats['solvent_missing_count']})"
+            if solvent_smiles_required else " |  SMILES "
         )
-        + f" | kept={invalid_smiles_stats['kept_rows']}/{invalid_smiles_stats['total_rows_before']}"
+        + f" |  {invalid_smiles_stats['kept_rows']}/{invalid_smiles_stats['total_rows_before']} "
     )
     return df
 
@@ -706,9 +720,9 @@ class FluorSolventDataset(Dataset):
       - : x / edge_index / edge_attr
       - : y (4), y_mask (4，1=, 0=)
       - :
-          solvent_feat: [1, D]， MLP 
+          solvent_feat: [1, D]， MLP
           solv_cond:     solvent_feat ，
-          solvent_x / solvent_edge_index / solvent_edge_attr：， GAT / Transformer 
+          solvent_x / solvent_edge_index / solvent_edge_attr：， GAT / Transformer
     """
 
     def __init__(
@@ -1097,6 +1111,7 @@ def make_train_val_test_loaders(
     morgan_kwargs: Optional[Mapping[str, Any]] = None,
     rdkit_kwargs: Optional[Mapping[str, Any]] = None,
     cgsd_kwargs: Optional[Mapping[str, Any]] = None,
+    cv_fold: Optional[int] = None,
 ) -> Tuple[PyGDataLoader, PyGDataLoader, PyGDataLoader, None]:
     solvent_blocks = _normalize_solvent_blocks(solvent_mode)
     resolved_cgsd_table = _resolve_cgsd_table(cgsd_table=cgsd_table, cgsd_csv_path=cgsd_csv_path)
@@ -1105,11 +1120,15 @@ def make_train_val_test_loaders(
         csv_path=train_csv_path,
         solvent_mode=solvent_blocks,
         drop_invalid_solvent_in_graph=drop_invalid_solvent_in_graph,
+        cv_fold=cv_fold,
+        fold_role="train" if cv_fold is not None else None,
     )
     val_df = build_manifest_df(
         csv_path=val_csv_path,
         solvent_mode=solvent_blocks,
         drop_invalid_solvent_in_graph=drop_invalid_solvent_in_graph,
+        cv_fold=cv_fold,
+        fold_role="valid" if cv_fold is not None else None,
     )
     test_df = build_manifest_df(
         csv_path=test_csv_path,
