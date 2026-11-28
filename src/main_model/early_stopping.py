@@ -11,7 +11,7 @@ import torch.nn as nn
 @dataclass
 class EarlyStoppingState:
     """
-    。
+    .
     """
     best_score: Optional[float] = None
     best_epoch: int = 0
@@ -22,27 +22,27 @@ class EarlyStoppingState:
 
 class EarlyStopping:
     """
-    。
+    .
 
-    ：
-    -  val_r2（mode='max'）
-    -  val_loss（mode='min'）
+    :
+    -  val_r2(mode='max')
+    -  val_loss(mode='min')
 
 
     ----
     patience : int
-         epoch “”。
+         epoch ''.
     min_delta : float
-        “”。
-         mode='max' ， > best_score + min_delta 。
+        ''.
+         mode='max' , > best_score + min_delta .
     mode : str
         'max'  'min'
-        - 'max': ， R2
-        - 'min': ， loss
+        - 'max': , R2
+        - 'min': , loss
     save_path : str | Path | None
-        ， checkpoint。
+        , checkpoint.
     verbose : bool
-        。
+        .
     """
 
     def __init__(
@@ -54,9 +54,9 @@ class EarlyStopping:
         verbose: bool = True,
     ) -> None:
         if patience < 1:
-            raise ValueError(f"patience  >= 1， {patience}")
+            raise ValueError(f"patience  >= 1, {patience}")
         if mode not in {"max", "min"}:
-            raise ValueError(f"mode  'max'  'min'， {mode}")
+            raise ValueError(f"mode  'max'  'min', {mode}")
 
         self.patience = int(patience)
         self.min_delta = float(min_delta)
@@ -67,7 +67,7 @@ class EarlyStopping:
         self.state = EarlyStoppingState()
 
     def reset(self) -> None:
-        """。"""
+        """."""
         self.state = EarlyStoppingState()
 
     @property
@@ -137,25 +137,25 @@ class EarlyStopping:
         extra_state: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """
-         epoch ，。
+         epoch ,.
 
 
         ----
         score : float
-            ， val_r2  val_loss。
+            , val_r2  val_loss.
         epoch : int
-             epoch 。
+             epoch .
         model : nn.Module | None
-             save_path ， model.state_dict()。
+             save_path , model.state_dict().
         optimizer : torch.optim.Optimizer | None
-             save_path ，。
+             save_path ,.
         extra_state : dict | None
-             checkpoint 。
+             checkpoint .
 
 
         ----
         bool
-            True ；False 。
+            True ;False .
         """
         score = float(score)
         improved = self._is_improvement(score)
@@ -228,7 +228,7 @@ class EarlyStopping:
 
 def load_early_stopping_checkpoint(path: str | Path, map_location: str | torch.device = "cpu") -> Dict[str, Any]:
     """
-     EarlyStopping  checkpoint。
+     EarlyStopping  checkpoint.
     """
     return torch.load(path, map_location=map_location)
 

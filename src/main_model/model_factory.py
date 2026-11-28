@@ -38,7 +38,7 @@ def ensure_same_device(*modules) -> torch.device:
     first = devices[0]
     for i, d in enumerate(devices[1:], start=1):
         if d != first:
-            raise RuntimeError(f" device ： 0  {first}， {i}  {d}")
+            raise RuntimeError(f" device : 0  {first}, {i}  {d}")
     return first
 
 
@@ -47,14 +47,14 @@ def ensure_same_device(*modules) -> torch.device:
 
 class SoluteSolventSelfAttentionFusion(nn.Module):
     """
-     tokens  tokens  token-level Self-Attention。
+     tokens  tokens  token-level Self-Attention.
 
-    ：
-    1) ； return_node_embeddings=True  tokens。
-    2)  CLS token。
-    3) Self-Attention  CLS token  interaction_vec。
-    4)  MLP  trainer.py ：
-       concat(solute_vec, solvent_vec, interaction_vec)。
+    :
+    1) ; return_node_embeddings=True  tokens.
+    2)  CLS token.
+    3) Self-Attention  CLS token  interaction_vec.
+    4)  MLP  trainer.py :
+       concat(solute_vec, solvent_vec, interaction_vec).
     """
 
     def __init__(
@@ -87,7 +87,7 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
         if self.attention_dim % self.attention_heads != 0:
             raise ValueError(
                 f"fusion attention_dim={self.attention_dim}  "
-                f"attention_heads={self.attention_heads} 。"
+                f"attention_heads={self.attention_heads} ."
             )
 
 
@@ -158,21 +158,21 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
         solvent_batch: torch.Tensor,
     ) -> torch.Tensor:
         if solute_tokens.ndim != 2:
-            raise ValueError(f"solute_tokens  [N_solute,D]， {tuple(solute_tokens.shape)}")
+            raise ValueError(f"solute_tokens  [N_solute,D], {tuple(solute_tokens.shape)}")
         if solvent_tokens.ndim != 2:
-            raise ValueError(f"solvent_tokens  [N_solvent,D]， {tuple(solvent_tokens.shape)}")
+            raise ValueError(f"solvent_tokens  [N_solvent,D], {tuple(solvent_tokens.shape)}")
 
         solute_batch = self._as_1d_batch(solute_batch, "solute_batch").to(solute_tokens.device)
         solvent_batch = self._as_1d_batch(solvent_batch, "solvent_batch").to(solvent_tokens.device)
 
         if solute_tokens.size(0) != solute_batch.numel():
             raise ValueError(
-                f"solute_tokens  solute_batch ："
+                f"solute_tokens  solute_batch :"
                 f"{solute_tokens.size(0)} vs {solute_batch.numel()}"
             )
         if solvent_tokens.size(0) != solvent_batch.numel():
             raise ValueError(
-                f"solvent_tokens  solvent_batch ："
+                f"solvent_tokens  solvent_batch :"
                 f"{solvent_tokens.size(0)} vs {solvent_batch.numel()}"
             )
 
@@ -213,11 +213,11 @@ class SoluteSolventSelfAttentionFusion(nn.Module):
 
 class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
     """
-     Graph Transformer 。
+     Graph Transformer .
 
-     graph_encoder  node tokens；
-     atom tokens  dense ， CLS token，
-     TransformerEncoder， CLS  graph_emb。
+     graph_encoder  node tokens;
+     atom tokens  dense , CLS token,
+     TransformerEncoder, CLS  graph_emb.
     """
 
     def __init__(
@@ -233,7 +233,7 @@ class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
         self.graph_encoder = graph_encoder
         self.hidden_dims = getattr(graph_encoder, "hidden_dims", None)
         if self.hidden_dims is None or len(self.hidden_dims) == 0:
-            raise ValueError("graph_encoder  hidden_dims， token-level self-attention readout。")
+            raise ValueError("graph_encoder  hidden_dims, token-level self-attention readout.")
 
         self.token_dim = int(self.hidden_dims[-1])
         self.graph_dim = int(getattr(graph_encoder, "graph_dim", self.token_dim))
@@ -248,7 +248,7 @@ class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
         if self.token_dim % self.attention_heads != 0:
             raise ValueError(
                 f" token_dim={self.token_dim}  "
-                f"GRAPH_TRANSFORMER_READOUT_HEADS={self.attention_heads} 。"
+                f"GRAPH_TRANSFORMER_READOUT_HEADS={self.attention_heads} ."
             )
 
         if ffn_dim is None:
@@ -299,7 +299,7 @@ class TokenSelfAttentionGraphReadoutEncoder(nn.Module):
 
         if node_emb.size(0) != batch.numel():
             raise ValueError(
-                f"node_emb  batch ：{node_emb.size(0)} vs {batch.numel()}"
+                f"node_emb  batch :{node_emb.size(0)} vs {batch.numel()}"
             )
 
         dense_tokens, mask = to_dense_batch(node_emb, batch)
@@ -328,7 +328,7 @@ def _infer_solvent_feat_dim(sample_batch) -> int:
     elif hasattr(sample_batch, "solv_cond"):
         feat = sample_batch.solv_cond
     else:
-        raise ValueError("sample_batch  solvent_feat / solv_cond，。")
+        raise ValueError("sample_batch  solvent_feat / solv_cond,.")
 
     if feat.ndim == 1:
         return int(feat.numel())
@@ -337,7 +337,7 @@ def _infer_solvent_feat_dim(sample_batch) -> int:
 
 def _infer_solvent_graph_in_dim(sample_batch) -> int:
     if not hasattr(sample_batch, "solvent_x"):
-        raise ValueError("sample_batch  solvent_x，。")
+        raise ValueError("sample_batch  solvent_x,.")
     return int(sample_batch.solvent_x.size(1))
 
 
@@ -345,7 +345,7 @@ def _infer_solvent_graph_in_dim(sample_batch) -> int:
 
 
 def _safe_torch_load(path: str | Path, map_location: torch.device):
-    """ PyTorch  .pth。"""
+    """ PyTorch  .pth."""
     try:
         return torch.load(path, map_location=map_location, weights_only=True)
     except TypeError:
@@ -355,7 +355,7 @@ def _safe_torch_load(path: str | Path, map_location: torch.device):
 
 
 def _extract_state_dict(obj) -> Dict[str, torch.Tensor]:
-    """ checkpoint  state_dict。"""
+    """ checkpoint  state_dict."""
     if hasattr(obj, "state_dict"):
         return obj.state_dict()
 
@@ -372,7 +372,7 @@ def _extract_state_dict(obj) -> Dict[str, torch.Tensor]:
         if len(tensor_like) > 0 and sum(tensor_like) >= max(1, int(0.8 * len(tensor_like))):
             return obj
 
-    raise ValueError(" .pth  state_dict，。")
+    raise ValueError(" .pth  state_dict,.")
 
 
 def _strip_prefix_if_present(state_dict: Dict[str, torch.Tensor], prefix: str) -> Dict[str, torch.Tensor]:
@@ -414,7 +414,7 @@ def _load_more_encoder_weights(model: nn.Module, weight_path: str | Path, device
     for name, sd in _make_state_dict_candidates(raw_state_dict):
         try:
             model.load_state_dict(sd, strict=True)
-            print(f"[Online MORE] ：{name}，strict=True")
+            print(f"[Online MORE] :{name},strict=True")
             return
         except RuntimeError:
             result = model.load_state_dict(sd, strict=False)
@@ -425,24 +425,24 @@ def _load_more_encoder_weights(model: nn.Module, weight_path: str | Path, device
                 best = (score, name, sd, missing_keys, unexpected_keys)
 
     if best is None:
-        raise RuntimeError("[Online MORE] ： state_dict。")
+        raise RuntimeError("[Online MORE] : state_dict.")
 
     score, name, sd, missing_keys, unexpected_keys = best
     if len(missing_keys) > 0:
         msg = [
-            "[Online MORE] ： GNN encoder 。",
-            f"：{name}",
-            f"missing_keys ：{len(missing_keys)}",
-            " 20  missing_keys：",
+            "[Online MORE] : GNN encoder .",
+            f":{name}",
+            f"missing_keys :{len(missing_keys)}",
+            " 20  missing_keys:",
             *[f"  {k}" for k in missing_keys[:20]],
         ]
         raise RuntimeError("\n".join(msg))
 
     model.load_state_dict(sd, strict=False)
-    print(f"[Online MORE] ：{name}，strict=False")
+    print(f"[Online MORE] :{name},strict=False")
 
     if len(unexpected_keys) > 0:
-        print("[Online MORE] ， decoder。")
+        print("[Online MORE] , decoder.")
         for k in unexpected_keys[:20]:
             print("  ", k)
         if len(unexpected_keys) > 20:
@@ -457,9 +457,9 @@ def _more_graph_dim(num_layer: int, emb_dim: int, jk: str) -> int:
 
 class OnlineMOREGraphEncoder(nn.Module):
     """
-     MORE encoder： batch.more_x / more_edge_index / more_edge_attr  MORE.pth 。
+     MORE encoder: batch.more_x / more_edge_index / more_edge_attr  MORE.pth .
 
-     frozen=True， eval() + no_grad() + pooling 。
+     frozen=True, eval() + no_grad() + pooling .
     """
 
     def __init__(
@@ -515,7 +515,7 @@ class OnlineMOREGraphEncoder(nn.Module):
             return self.num_layer
         n = int(unfrozen_layers)
         if n < 0:
-            raise ValueError(f"MORE_UNFROZEN_LAYERS  >= 0， {n}")
+            raise ValueError(f"MORE_UNFROZEN_LAYERS  >= 0, {n}")
         if n > self.num_layer:
             raise ValueError(
                 f"MORE_UNFROZEN_LAYERS={n}  MORE_NUM_LAYER={self.num_layer}"
@@ -578,11 +578,11 @@ class OnlineMOREGraphEncoder(nn.Module):
     def forward(self, data, return_node_embeddings: bool = False):
         if not hasattr(data, "more_x") or not hasattr(data, "more_edge_index") or not hasattr(data, "more_edge_attr"):
             raise ValueError(
-                "batch  more_x / more_edge_index / more_edge_attr。"
-                " data_loading.py， MORE.pth  MORE 。"
+                "batch  more_x / more_edge_index / more_edge_attr."
+                " data_loading.py, MORE.pth  MORE ."
             )
         if not hasattr(data, "batch") or data.batch is None:
-            raise ValueError(" MORE encoder  batch.batch。")
+            raise ValueError(" MORE encoder  batch.batch.")
 
         device = next(self.more_encoder.parameters()).device
         x = data.more_x.to(device=device, dtype=torch.long, non_blocking=True)
@@ -592,7 +592,7 @@ class OnlineMOREGraphEncoder(nn.Module):
 
         if x.size(0) != batch.numel():
             raise ValueError(
-                f"MORE  batch ：more_x={x.size(0)}, batch={batch.numel()}。"
+                f"MORE  batch :more_x={x.size(0)}, batch={batch.numel()}."
             )
 
         if self.unfrozen_layers <= 0:
@@ -619,21 +619,21 @@ class MORELayerNormAdapter(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if x.ndim != 2:
-            raise ValueError(f"MORELayerNormAdapter  [B,D]， {tuple(x.shape)}")
+            raise ValueError(f"MORELayerNormAdapter  [B,D], {tuple(x.shape)}")
         if x.size(1) != self.in_dim:
-            raise ValueError(f"MORELayerNormAdapter ： D={self.in_dim}， D={x.size(1)}")
+            raise ValueError(f"MORELayerNormAdapter : D={self.in_dim}, D={x.size(1)}")
         return self.norm(x)
 
 
 class GraphTransformerOnlineMOREAdapterGTConcatEncoder(nn.Module):
     """
-     MORE  + adapter ， Graph Transformer  concat。
+     MORE  + adapter , Graph Transformer  concat.
 
-    ：
+    :
         mol_vec = cat(adapter_vec, GT_vec)
 
-    return_node_embeddings=True ，interaction  Graph Transformer  atom tokens，
-     MORE  node_rep， token-level self-attention 。
+    return_node_embeddings=True ,interaction  Graph Transformer  atom tokens,
+     MORE  node_rep, token-level self-attention .
     """
 
     def __init__(
@@ -693,7 +693,7 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, cfg):
         return scheduler, monitor
 
     raise ValueError(
-        f" LR scheduler: {scheduler_name!r}。 'ReduceLROnPlateau'。"
+        f" LR scheduler: {scheduler_name!r}. 'ReduceLROnPlateau'."
     )
 
 
@@ -702,7 +702,7 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, cfg):
 
 def _build_graph_transformer_encoder(sample_batch, cfg) -> tuple[FlexibleTransformerEncoder, int]:
     if not hasattr(sample_batch, "x"):
-        raise ValueError("sample_batch  x，。")
+        raise ValueError("sample_batch  x,.")
 
     in_dim_mol = int(sample_batch.x.size(1))
 
@@ -733,8 +733,8 @@ def _build_graph_transformer_encoder(sample_batch, cfg) -> tuple[FlexibleTransfo
         ).to(cfg.DEVICE)
     elif readout_type not in {"attention", "mean"}:
         raise ValueError(
-            f" GRAPH_TRANSFORMER_READOUT={readout_type!r}；"
-            " 'attention' / 'mean' / 'self_attention'。"
+            f" GRAPH_TRANSFORMER_READOUT={readout_type!r};"
+            " 'attention' / 'mean' / 'self_attention'."
         )
 
     return mol_encoder, in_dim_mol
@@ -760,13 +760,13 @@ def _normalize_solute_encoder_type(raw_type: str) -> str:
 
 def _build_mol_encoder(sample_batch, cfg):
     """
-     SOLUTE_ENCODER_TYPE：
+     SOLUTE_ENCODER_TYPE:
 
     1. graph_transformer
-        Graph Transformer。
+        Graph Transformer.
 
     2. graph_transformer_more_online_ln_adapter_gt_concat
-       mol_vec = cat(adapter_vec_from_MORE_pth, GT_vec)。
+       mol_vec = cat(adapter_vec_from_MORE_pth, GT_vec).
     """
 
     raw_encoder_type = getattr(cfg, "SOLUTE_ENCODER_TYPE", "graph_transformer")
@@ -784,8 +784,8 @@ def _build_mol_encoder(sample_batch, cfg):
         more_weight_path = getattr(cfg, "MORE_WEIGHT_PATH", None)
         if more_weight_path is None or str(more_weight_path).strip() == "":
             raise ValueError(
-                " graph_transformer_more_online_ln_adapter_gt_concat ，"
-                " MORE_WEIGHT_PATH， 'MORE.pth'。"
+                " graph_transformer_more_online_ln_adapter_gt_concat ,"
+                " MORE_WEIGHT_PATH, 'MORE.pth'."
             )
 
         more_encoder = OnlineMOREGraphEncoder(
@@ -808,8 +808,8 @@ def _build_mol_encoder(sample_batch, cfg):
         return mol_encoder, int(mol_encoder.graph_dim)
 
     raise ValueError(
-        f" SOLUTE_ENCODER_TYPE: {raw_encoder_type!r}。"
-        "：'graph_transformer'  'graph_transformer_more_online_ln_adapter_gt_concat'。"
+        f" SOLUTE_ENCODER_TYPE: {raw_encoder_type!r}."
+        ":'graph_transformer'  'graph_transformer_more_online_ln_adapter_gt_concat'."
     )
 
 
@@ -854,19 +854,19 @@ def _build_solvent_graph_encoder(sample_batch, cfg):
         return sol_encoder, sol_encoder.graph_dim, False
 
     raise ValueError(
-        f" SOLVENT_GRAPH_ENCODER_TYPE: {encoder_type!r}。 'gat'  'transformer'。"
+        f" SOLVENT_GRAPH_ENCODER_TYPE: {encoder_type!r}. 'gat'  'transformer'."
     )
 
 
 
 def _infer_node_dim_from_encoder(encoder, encoder_name: str) -> int:
-    """ encoder  node_emb ， encoder 。"""
+    """ encoder  node_emb , encoder ."""
     base = getattr(encoder, "graph_encoder", encoder)
     hidden_dims = getattr(base, "hidden_dims", None)
     if hidden_dims is None or len(hidden_dims) == 0:
         raise ValueError(
-            f"{encoder_name}  token-level Self-Attention："
-            " hidden_dims  node token 。"
+            f"{encoder_name}  token-level Self-Attention:"
+            " hidden_dims  node token ."
         )
     return int(hidden_dims[-1])
 
@@ -902,8 +902,8 @@ def build_system(sample_batch, cfg) -> SimpleNamespace:
     if use_fusion_self_attention:
         if not use_solvent_graph_encoder:
             raise ValueError(
-                "token-level Self-Attention  encoder。"
-                " solvent_graph_encoder_type='transformer'。"
+                "token-level Self-Attention  encoder."
+                " solvent_graph_encoder_type='transformer'."
             )
 
         solute_token_dim = _infer_node_dim_from_encoder(mol_encoder, "mol_encoder")
@@ -925,8 +925,8 @@ def build_system(sample_batch, cfg) -> SimpleNamespace:
     else:
         if raw_fusion_type not in {"concat", "cat", "none", ""}:
             raise ValueError(
-                f" FUSION_TYPE: {raw_fusion_type!r}。"
-                " 'concat'  'self_attention'； Cross-Attention 。"
+                f" FUSION_TYPE: {raw_fusion_type!r}."
+                " 'concat'  'self_attention'; Cross-Attention ."
             )
         fusion_encoder = nn.Identity().to(cfg.DEVICE)
         mlp_input_dim = int(mol_encoder.graph_dim) + int(in_dim_sol)

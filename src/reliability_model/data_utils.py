@@ -1,11 +1,11 @@
 
 """
-AE 、scaffold split、、 PCA 。
+AE ,scaffold split,, PCA .
 
-：
-1.  AE ，reference set  checkpoint 。
-2. ，reference set 。
-3.  solvent ， solute  solvent 。
+:
+1.  AE ,reference set  checkpoint .
+2. ,reference set .
+3.  solvent , solute  solvent .
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def _safe_float_array(values: Sequence) -> np.ndarray:
 
 
 def standardize_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """ smiles / solvent / 。"""
+    """ smiles / solvent / ."""
     rename = {}
     lower_to_col = {str(c).lower(): c for c in df.columns}
 
@@ -133,7 +133,7 @@ def load_training_dataframe(path: str) -> pd.DataFrame:
     df = pd.read_csv(path)
     df = standardize_columns(df)
     if SMILES_COLUMN not in df.columns:
-        raise ValueError(f" {SMILES_COLUMN} 。")
+        raise ValueError(f" {SMILES_COLUMN} .")
     missing_props = [p for p in PROPERTIES if p not in df.columns]
     if missing_props:
         raise ValueError(f": {missing_props}")
@@ -141,7 +141,7 @@ def load_training_dataframe(path: str) -> pd.DataFrame:
 
 
 def load_training_data(path: str) -> Tuple[List[str], Dict[str, np.ndarray]]:
-    """： smiles_list  properties 。"""
+    """: smiles_list  properties ."""
     df = load_training_dataframe(path)
     smiles = df[SMILES_COLUMN].astype(str).tolist()
     props = {p: pd.to_numeric(df[p], errors="coerce").to_numpy(dtype=float) for p in PROPERTIES}
@@ -418,7 +418,7 @@ def fit_descriptor_pipeline(
         if desc is not None:
             desc_list.append(desc)
     if len(desc_list) == 0:
-        raise ValueError(" PCA 。")
+        raise ValueError(" PCA .")
 
     X = np.vstack(desc_list)
     imputer = SimpleImputer(strategy="median")
@@ -473,7 +473,7 @@ def build_reference_cache(
 ) -> Dict:
     valid_mols = [m for m in mols if m is not None]
     if len(valid_mols) == 0:
-        raise ValueError("reference set 。")
+        raise ValueError("reference set .")
 
 
 
@@ -500,7 +500,7 @@ def build_reference_cache(
 
     desc_list = [descriptor_cache[key] for key in mol_keys if descriptor_cache.get(key) is not None]
     if len(desc_list) == 0:
-        raise ValueError("reference set  PCA 。")
+        raise ValueError("reference set  PCA .")
 
     X = np.vstack(desc_list)
     imputer = SimpleImputer(strategy="median")
@@ -658,11 +658,11 @@ def extract_features_for_error_model(
     fold_variance: float = 0.0,
     base_prediction: Optional[float] = None,
 ) -> Tuple[np.ndarray, List[str]]:
-    """/。
+    """/.
 
-    base_prediction 。
-    “/”， base_prediction
-     OOD ；，。
+    base_prediction .
+    '/', base_prediction
+     OOD ;,.
     """
     features, names = extract_single_molecule_features(solute_mol, solute_cache, "solute")
 
@@ -686,7 +686,7 @@ def extract_features_for_error_model(
 
 
 def scaffold_split(smiles_list: Sequence[str], n_folds: int = 5, seed: int = RANDOM_SEED) -> List[List[int]]:
-    """ Bemis-Murcko scaffold  k-fold。"""
+    """ Bemis-Murcko scaffold  k-fold."""
     scaffold_to_indices: Dict[str, List[int]] = {}
     for idx, smi in enumerate(smiles_list):
         mol = mol_from_smiles(smi)

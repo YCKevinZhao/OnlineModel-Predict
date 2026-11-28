@@ -18,7 +18,7 @@ CGSD_NAMES = ["ET30", "SA", "SB", "SdP", "SP"]
 
 
 def canonicalize_smiles(smiles: Optional[str]) -> Optional[str]:
-    """ SMILES ； None。"""
+    """ SMILES ; None."""
     if smiles is None:
         return None
 
@@ -69,7 +69,7 @@ def morgan_fingerprint(
     n_bits: int = 256,
     use_chirality: bool = False,
 ) -> np.ndarray:
-    """ SMILES  Morgan fingerprint，/ 0。"""
+    """ SMILES  Morgan fingerprint,/ 0."""
     mol = _mol_from_smiles(smiles)
     if mol is None:
         return np.zeros((int(n_bits),), dtype=np.float32)
@@ -105,7 +105,7 @@ def rdkit_descriptors(
     nan_value: float = 0.0,
     inf_value: float = 0.0,
 ) -> np.ndarray:
-    """ SMILES  RDKit ，/ 0。 NaN/Inf 。"""
+    """ SMILES  RDKit ,/ 0. NaN/Inf ."""
     names = list(descriptor_names) if descriptor_names is not None else list(DEFAULT_RDKIT_DESCRIPTOR_NAMES)
     funcs = []
     for name in names:
@@ -155,7 +155,7 @@ class CGSDTable:
             arr = _to_float32_1d(value)
             if arr.shape[0] != len(CGSD_NAMES):
                 raise ValueError(
-                    f"CGSD  {len(CGSD_NAMES)}， {arr.shape[0]}，smiles={key!r}"
+                    f"CGSD  {len(CGSD_NAMES)}, {arr.shape[0]},smiles={key!r}"
                 )
             norm_smiles[canon] = arr
 
@@ -167,7 +167,7 @@ class CGSDTable:
             arr = _to_float32_1d(value)
             if arr.shape[0] != len(CGSD_NAMES):
                 raise ValueError(
-                    f"CGSD  {len(CGSD_NAMES)}， {arr.shape[0]}，name={key!r}"
+                    f"CGSD  {len(CGSD_NAMES)}, {arr.shape[0]},name={key!r}"
                 )
             norm_name[nk] = arr
 
@@ -265,7 +265,7 @@ def _normalize_include(include: str | Sequence[str] | None, solvent_mode: Option
     valid = {"morgan", "rdkit", "cgsd"}
     bad = [p for p in parts if p not in valid]
     if bad:
-        raise ValueError(f" solvent block: {bad}； morgan / rdkit / cgsd")
+        raise ValueError(f" solvent block: {bad}; morgan / rdkit / cgsd")
 
     out: list[str] = []
     seen = set()
@@ -335,10 +335,10 @@ def encode_and_concat_solvent_features(
     morgan_use_chirality: bool = False,
 ) -> torch.Tensor:
     """
-    ：
+    :
     1) encode_and_concat_solvent_features(smiles, solvent_mode="morgan+cgsd", ...)
     2) encode_and_concat_solvent_features(smiles=..., solvent_name=..., include=[...], morgan_kwargs=..., ...)
-     torch.float32 ， data_loading.py 。
+     torch.float32 , data_loading.py .
     """
     parts = _normalize_include(include=include, solvent_mode=solvent_mode)
 
@@ -380,7 +380,7 @@ def encode_and_concat_solvent_features(
             )
         elif part == "cgsd":
             if cgsd_table is None:
-                raise ValueError("include/solvent_mode  'cgsd' ， cgsd_table")
+                raise ValueError("include/solvent_mode  'cgsd' , cgsd_table")
             feats.append(
                 cgsd_table.get(
                     smiles=smiles,

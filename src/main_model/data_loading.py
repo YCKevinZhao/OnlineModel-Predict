@@ -53,13 +53,13 @@ BOND_FDIM = 6
 
 class MolSolventData(Data):
     """
-     PyG Data。
+     PyG Data.
 
-    ：
-    1) ：x / edge_index / edge_attr
-    2)  MORE ：more_x / more_edge_index / more_edge_attr
-    3) ：solvent_feat / solv_cond
-    4) ：solvent_x / solvent_edge_index / solvent_edge_attr
+    :
+    1) :x / edge_index / edge_attr
+    2)  MORE :more_x / more_edge_index / more_edge_attr
+    3) :solvent_feat / solv_cond
+    4) :solvent_x / solvent_edge_index / solvent_edge_attr
     """
 
     def __inc__(self, key, value, *args, **kwargs):
@@ -390,7 +390,7 @@ def _normalize_solvent_blocks(solvent_mode: str | Sequence[str]) -> list[str]:
     allowed = {"morgan", "rdkit", "cgsd"}
     unknown = [x for x in blocks if x not in allowed]
     if unknown:
-        raise ValueError(f" solvent_mode: {unknown}； {sorted(allowed)} ")
+        raise ValueError(f" solvent_mode: {unknown}; {sorted(allowed)} ")
 
     out: list[str] = []
     seen = set()
@@ -520,7 +520,7 @@ def build_manifest_df(
     required = TARGET_COLS + [SMILES_COL, SOLVENT_COL]
     miss = [c for c in required if c not in df.columns]
     if miss:
-        raise ValueError(f"CSV: {miss}；={list(df.columns)}")
+        raise ValueError(f"CSV: {miss};={list(df.columns)}")
 
     df = df.copy()
     total_rows_before = int(len(df))
@@ -545,10 +545,10 @@ def build_manifest_df(
         unresolved = int(solvent_stats["invalid_count"] + solvent_stats["missing_count"])
         if unresolved > 0:
             raise ValueError(
-                " solvent_mode  solvent SMILES（morgan/rdkit），"
-                f" {csv_path}  {unresolved} / solvent。"
-                " 0 ， solvent，"
-                " drop_invalid_solvent_in_graph  True。"
+                " solvent_mode  solvent SMILES(morgan/rdkit),"
+                f" {csv_path}  {unresolved} / solvent."
+                " 0 , solvent,"
+                " drop_invalid_solvent_in_graph  True."
             )
 
     if solvent_smiles_required:
@@ -557,7 +557,7 @@ def build_manifest_df(
         dropped_solvent_rows = int(before_drop_solvent - len(df))
 
     if len(df) == 0:
-        raise ValueError(" SMILES ，，")
+        raise ValueError(" SMILES ,,")
 
     df[SAMPLE_ID_COL] = np.arange(len(df), dtype=np.int64)
 
@@ -624,11 +624,11 @@ def build_split_from_manifest(
     seed: int = 42,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if not (0.0 <= float(val_ratio) < 1.0):
-        raise ValueError(f"val_ratio  0 <= val_ratio < 1， {val_ratio}")
+        raise ValueError(f"val_ratio  0 <= val_ratio < 1, {val_ratio}")
 
     n = len(manifest_df)
     if n < 2:
-        raise ValueError(f"（n={n}）， 2  train/val")
+        raise ValueError(f"(n={n}), 2  train/val")
 
     g = torch.Generator().manual_seed(seed)
     perm = torch.randperm(n, generator=g).tolist()
@@ -644,7 +644,7 @@ def build_split_from_manifest(
 
     if len(train_idx) == 0 or len(val_idx) == 0:
         raise ValueError(
-            f"：train={len(train_idx)}, val={len(val_idx)}；"
+            f":train={len(train_idx)}, val={len(val_idx)};"
             " val_ratio "
         )
 
@@ -716,13 +716,13 @@ def seed_worker(worker_id: int) -> None:
 
 class FluorSolventDataset(Dataset):
     """
-     PyG Data：
+     PyG Data:
       - : x / edge_index / edge_attr
-      - : y (4), y_mask (4，1=, 0=)
+      - : y (4), y_mask (4,1=, 0=)
       - :
-          solvent_feat: [1, D]， MLP
-          solv_cond:     solvent_feat ，
-          solvent_x / solvent_edge_index / solvent_edge_attr：， GAT / Transformer
+          solvent_feat: [1, D], MLP
+          solv_cond:     solvent_feat ,
+          solvent_x / solvent_edge_index / solvent_edge_attr:, GAT / Transformer
     """
 
     def __init__(
@@ -767,7 +767,7 @@ class FluorSolventDataset(Dataset):
                 raise ValueError(f" manifest DataFrame : {missing}")
 
         if len(df) == 0:
-            raise ValueError("，")
+            raise ValueError(",")
 
         self.df = df.reset_index(drop=True)
         self.solvent_mode = "+".join(self.solvent_blocks)
@@ -786,7 +786,7 @@ class FluorSolventDataset(Dataset):
         self.cgsd_kwargs = dict(cgsd_kwargs or {})
 
         if "cgsd" in self.solvent_blocks and self.cgsd_table is None:
-            raise ValueError("solvent_mode  'cgsd' ， cgsd_table  cgsd_csv_path")
+            raise ValueError("solvent_mode  'cgsd' , cgsd_table  cgsd_csv_path")
 
         self.mol_graph_cache: Optional[Dict[Optional[str], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = None
         self.more_graph_cache: Optional[Dict[Optional[str], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = None
@@ -934,8 +934,8 @@ def _subset_indices_from_sample_ids(dataset_df: pd.DataFrame, sample_ids: np.nda
     if missing_ids:
         preview = missing_ids[:10]
         raise ValueError(
-            f"split  {len(missing_ids)}  sample_id  dataset ，"
-            f": {preview}。 manifest  split 。"
+            f"split  {len(missing_ids)}  sample_id  dataset ,"
+            f": {preview}. manifest  split ."
         )
     return subset_idx
 
@@ -994,7 +994,7 @@ def make_loaders(
     cgsd_kwargs: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[PyGDataLoader, PyGDataLoader, None]:
     if not (0.0 <= float(val_ratio) < 1.0):
-        raise ValueError(f"val_ratio  0 <= val_ratio < 1， {val_ratio}")
+        raise ValueError(f"val_ratio  0 <= val_ratio < 1, {val_ratio}")
 
     solvent_blocks = _normalize_solvent_blocks(solvent_mode)
     resolved_cgsd_table = _resolve_cgsd_table(cgsd_table=cgsd_table, cgsd_csv_path=cgsd_csv_path)
@@ -1012,7 +1012,7 @@ def make_loaders(
 
     n = len(manifest_df)
     if n < 2:
-        raise ValueError(f"（n={n}）， 2  train/val")
+        raise ValueError(f"(n={n}), 2  train/val")
 
     if split_path is not None:
         train_sample_ids, val_sample_ids = load_split(split_path)
@@ -1033,7 +1033,7 @@ def make_loaders(
 
     if len(train_idx) == 0 or len(val_idx) == 0:
         raise ValueError(
-            f"：train={len(train_idx)}, val={len(val_idx)}；"
+            f":train={len(train_idx)}, val={len(val_idx)};"
             " val_ratio "
         )
 

@@ -19,7 +19,7 @@ _ALLOWED_ACTIVATIONS = {
 def _normalize_hidden_dims(hidden_dims, num_layers: Optional[int]) -> list[int]:
     if isinstance(hidden_dims, int):
         if num_layers is None:
-            raise ValueError(" hidden_dims  int ， num_layers")
+            raise ValueError(" hidden_dims  int , num_layers")
         if num_layers < 1:
             raise ValueError("num_layers  >= 1")
         return [int(hidden_dims)] * int(num_layers)
@@ -39,7 +39,7 @@ def _normalize_heads(heads, num_layers: int) -> list[int]:
     elif isinstance(heads, (list, tuple)):
         heads = [int(x) for x in heads]
         if len(heads) != num_layers:
-            raise ValueError(" heads  list/tuple，")
+            raise ValueError(" heads  list/tuple,")
     else:
         raise TypeError("heads  int  list/tuple[int]")
 
@@ -71,7 +71,7 @@ def _edge_attr_to_gcn_weight(edge_attr: torch.Tensor | None) -> torch.Tensor | N
 
 
 class _BaseGraphEncoder(nn.Module):
-    """。 mean / attention  pooling。"""
+    """. mean / attention  pooling."""
 
     def __init__(self, dropout: float = 0.0, activation: str = "relu", use_bn: bool = True, pooling: str = "mean"):
         super().__init__()
@@ -94,7 +94,7 @@ class _BaseGraphEncoder(nn.Module):
                 edge_attr = getattr(data, "edge_attr", None)
 
         if x is None or edge_index is None:
-            raise ValueError(" data， x  edge_index")
+            raise ValueError(" data, x  edge_index")
 
         if batch is None:
             batch = torch.zeros(x.size(0), dtype=torch.long, device=x.device)
@@ -107,7 +107,7 @@ class _BaseGraphEncoder(nn.Module):
 
     def _attention_pool(self, x: torch.Tensor, batch: torch.Tensor) -> torch.Tensor:
         if self.attn_gate is None:
-            raise ValueError(" encoder  attention pooling  gate 。")
+            raise ValueError(" encoder  attention pooling  gate .")
 
         gate_logits = self.attn_gate(x).view(-1)
         gate_alpha = softmax(gate_logits, batch)
@@ -120,7 +120,7 @@ class _BaseGraphEncoder(nn.Module):
 
 
 class FlexibleGCNEncoder(_BaseGraphEncoder):
-    """ GCN ， global_mean_pool。"""
+    """ GCN , global_mean_pool."""
 
     def __init__(
         self,
@@ -191,7 +191,7 @@ class FlexibleGCNEncoder(_BaseGraphEncoder):
 
 
 class FlexibleGATEncoder(_BaseGraphEncoder):
-    """ GAT ， global_mean_pool。"""
+    """ GAT , global_mean_pool."""
 
     def __init__(
         self,
@@ -225,8 +225,8 @@ class FlexibleGATEncoder(_BaseGraphEncoder):
             if self.concat:
                 if hdim % n_heads != 0:
                     raise ValueError(
-                        f"{layer_idx} hidden_dims={hdim}  heads={n_heads} ；"
-                        " concat=True ， = out_channels * heads"
+                        f"{layer_idx} hidden_dims={hdim}  heads={n_heads} ;"
+                        " concat=True , = out_channels * heads"
                     )
                 out_channels = hdim // n_heads
             else:
@@ -291,7 +291,7 @@ class FlexibleGATEncoder(_BaseGraphEncoder):
 
 
 class FlexibleTransformerEncoder(_BaseGraphEncoder):
-    """ Graph Transformer ， global_mean_pool。"""
+    """ Graph Transformer , global_mean_pool."""
 
     def __init__(
         self,
@@ -331,8 +331,8 @@ class FlexibleTransformerEncoder(_BaseGraphEncoder):
             if self.concat:
                 if hdim % n_heads != 0:
                     raise ValueError(
-                        f"{layer_idx} hidden_dims={hdim}  heads={n_heads} ；"
-                        " concat=True ， = out_channels * heads"
+                        f"{layer_idx} hidden_dims={hdim}  heads={n_heads} ;"
+                        " concat=True , = out_channels * heads"
                     )
                 out_channels = hdim // n_heads
             else:

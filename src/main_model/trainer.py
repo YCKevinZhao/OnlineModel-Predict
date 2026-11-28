@@ -51,7 +51,7 @@ def _get_solvent_feat(batch) -> torch.Tensor:
     elif hasattr(batch, "solv_cond"):
         feat = batch.solv_cond
     else:
-        raise ValueError("batch  solvent_feat / solv_cond。 data_loading.py 。")
+        raise ValueError("batch  solvent_feat / solv_cond. data_loading.py .")
 
     if not isinstance(feat, torch.Tensor):
         feat = torch.as_tensor(feat)
@@ -61,7 +61,7 @@ def _get_solvent_feat(batch) -> torch.Tensor:
     elif feat.ndim == 3 and feat.size(1) == 1:
         feat = feat.view(feat.size(0), feat.size(-1))
     elif feat.ndim != 2:
-        raise ValueError(f"solvent_feat  [B,D]  [B,1,D]， {tuple(feat.shape)}")
+        raise ValueError(f"solvent_feat  [B,D]  [B,1,D], {tuple(feat.shape)}")
 
     return feat.float()
 
@@ -73,9 +73,9 @@ def _get_solvent_graph_output(
     return_node_embeddings: bool = False,
 ):
     if not hasattr(batch, "solvent_x"):
-        raise ValueError("batch  solvent_x。 data_loading.py 。")
+        raise ValueError("batch  solvent_x. data_loading.py .")
     if not hasattr(batch, "solvent_edge_index"):
-        raise ValueError("batch  solvent_edge_index。 data_loading.py 。")
+        raise ValueError("batch  solvent_edge_index. data_loading.py .")
 
     work_device = ensure_same_device(system.mol_encoder, system.mlp, system.sol_encoder)
     if getattr(system, "use_fusion_self_attention", False):
@@ -137,14 +137,14 @@ def build_x_vec(batch, system: SimpleNamespace) -> torch.Tensor:
         mol_vec, solute_node_tokens = system.mol_encoder(data=batch, return_node_embeddings=True)
         if solute_node_tokens is None:
             raise ValueError(
-                " mol_encoder  solute_node_tokens，"
-                " token-level Self-Attention。"
+                " mol_encoder  solute_node_tokens,"
+                " token-level Self-Attention."
             )
 
         if not getattr(system, "use_solvent_graph_encoder", False):
             raise ValueError(
-                "token-level Self-Attention  solvent graph encoder，"
-                " solvent_graph_encoder_type='transformer'。"
+                "token-level Self-Attention  solvent graph encoder,"
+                " solvent_graph_encoder_type='transformer'."
             )
 
         sol_vec, solvent_node_tokens, solvent_batch = _get_solvent_graph_output(
@@ -203,7 +203,7 @@ def build_x_vec(batch, system: SimpleNamespace) -> torch.Tensor:
 
     if x_vec.ndim != 2 or x_vec.size(1) != system.mlp_input_dim:
         raise ValueError(
-            f"build_x_vec ： [B, {system.mlp_input_dim}]， {tuple(x_vec.shape)}"
+            f"build_x_vec : [B, {system.mlp_input_dim}], {tuple(x_vec.shape)}"
         )
 
     return x_vec
@@ -764,8 +764,8 @@ def train_experiment(system: SimpleNamespace, train_loader, val_loader, test_loa
     min_epochs = int(getattr(cfg, "MIN_EPOCHS", 200))
     if int(cfg.EPOCHS) < min_epochs:
         raise ValueError(
-            f"cfg.EPOCHS={cfg.EPOCHS}  MIN_EPOCHS={min_epochs}，"
-            f" {min_epochs}  epoch。"
+            f"cfg.EPOCHS={cfg.EPOCHS}  MIN_EPOCHS={min_epochs},"
+            f" {min_epochs}  epoch."
         )
 
     for epoch in range(1, cfg.EPOCHS + 1):

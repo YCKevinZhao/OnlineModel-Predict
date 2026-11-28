@@ -15,7 +15,7 @@ TARGET_NAMES = ["abs", "emi", "plqy", "em"]
 
 def get_preferred_device(explicit_device: Optional[str | torch.device] = None) -> torch.device:
     """
-     CUDA；，。
+     CUDA;,.
     """
     if explicit_device is not None:
         return torch.device(explicit_device)
@@ -28,8 +28,8 @@ def get_preferred_device(explicit_device: Optional[str | torch.device] = None) -
 
 def get_model_device(model: nn.Module) -> torch.device:
     """
-     device。
-    ，。
+     device.
+    ,.
     """
     try:
         return next(model.parameters()).device
@@ -40,8 +40,8 @@ def get_model_device(model: nn.Module) -> torch.device:
 
 def get_model_dtype(model: nn.Module) -> torch.dtype:
     """
-     dtype。
-    ， float32。
+     dtype.
+    , float32.
     """
     try:
         return next(model.parameters()).dtype
@@ -55,8 +55,8 @@ def move_model_to_preferred_device(
     device: Optional[str | torch.device] = None,
 ) -> Tuple[nn.Module, torch.device]:
     """
-    （ CUDA ）。
-    ：model, device
+    ( CUDA ).
+    :model, device
     """
     target_device = get_preferred_device(device)
     model = model.to(target_device)
@@ -71,8 +71,8 @@ def to_device_tensor(
     non_blocking: bool = True,
 ) -> Optional[torch.Tensor]:
     """
-     tensor / numpy / list / scalar  device。
-    x  None  None。
+     tensor / numpy / list / scalar  device.
+    x  None  None.
     """
     if x is None:
         return None
@@ -93,7 +93,7 @@ def to_model_device(
     non_blocking: bool = True,
 ) -> Optional[torch.Tensor]:
     """
-     model  device。
+     model  device.
     """
     device = get_model_device(model)
     return to_device_tensor(x, device=device, dtype=dtype, non_blocking=non_blocking)
@@ -106,7 +106,7 @@ def new_tensor_like(
     dtype: Optional[torch.dtype] = None,
 ) -> torch.Tensor:
     """
-     ref_tensor  device（ dtype） tensor。
+     ref_tensor  device( dtype) tensor.
     """
     if dtype is None:
         dtype = ref_tensor.dtype
@@ -118,7 +118,7 @@ def new_tensor_like(
 
 def init_mlp_weights(m: nn.Module) -> None:
     """
-    Linear  Xavier ；bias=0。
+    Linear  Xavier ;bias=0.
     """
     if isinstance(m, nn.Linear):
         nn.init.xavier_uniform_(m.weight)
@@ -184,13 +184,13 @@ class MLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if not isinstance(x, torch.Tensor):
-            raise TypeError(f"MLP.forward  torch.Tensor， {type(x)}")
+            raise TypeError(f"MLP.forward  torch.Tensor, {type(x)}")
 
         if x.ndim != 2:
-            raise ValueError(f"MLP  [B,D]， {tuple(x.shape)}")
+            raise ValueError(f"MLP  [B,D], {tuple(x.shape)}")
 
         if x.size(1) != self.input_dim:
-            raise ValueError(f"MLP ： D={self.input_dim}， D={x.size(1)}")
+            raise ValueError(f"MLP : D={self.input_dim}, D={x.size(1)}")
 
         model_device = get_model_device(self)
         model_dtype = get_model_dtype(self)
@@ -203,7 +203,7 @@ class MLP(nn.Module):
 
 class MultiTaskMLP(nn.Module):
     """
-     + 4  head。
+     + 4  head.
 
     :
       x: [B, input_dim]
@@ -262,13 +262,13 @@ class MultiTaskMLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if not isinstance(x, torch.Tensor):
-            raise TypeError(f"MultiTaskMLP.forward  torch.Tensor， {type(x)}")
+            raise TypeError(f"MultiTaskMLP.forward  torch.Tensor, {type(x)}")
 
         if x.ndim != 2:
-            raise ValueError(f"MultiTaskMLP  [B,D]， {tuple(x.shape)}")
+            raise ValueError(f"MultiTaskMLP  [B,D], {tuple(x.shape)}")
 
         if x.size(1) != self.input_dim:
-            raise ValueError(f"MultiTaskMLP ： D={self.input_dim}， D={x.size(1)}")
+            raise ValueError(f"MultiTaskMLP : D={self.input_dim}, D={x.size(1)}")
 
         model_device = get_model_device(self)
         model_dtype = get_model_dtype(self)
@@ -286,16 +286,16 @@ class MultiTaskMLP(nn.Module):
 
 def _ensure_2d_y(y: torch.Tensor) -> torch.Tensor:
     """
-     y  [B,4]  [B,1,4]， [B,4]
+     y  [B,4]  [B,1,4], [B,4]
     """
     if not isinstance(y, torch.Tensor):
-        raise TypeError(f"y  torch.Tensor， {type(y)}")
+        raise TypeError(f"y  torch.Tensor, {type(y)}")
 
     if y.ndim == 3 and y.size(1) == 1:
         y = y.view(y.size(0), y.size(-1))
 
     if y.ndim != 2 or y.size(1) != 4:
-        raise ValueError(f" y  [B,4]， {tuple(y.shape)}")
+        raise ValueError(f" y  [B,4], {tuple(y.shape)}")
 
     return y
 
@@ -308,7 +308,7 @@ def _prepare_xy_mask_for_model(
     y_mask: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
     """
-     x_vec / y_true / y_mask  device。
+     x_vec / y_true / y_mask  device.
     """
     model_device = get_model_device(model)
     model_dtype = get_model_dtype(model)
@@ -332,8 +332,8 @@ def make_effective_mask(
     y_mask: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """
-     mask（True=，False=）：
-      -  y_mask ： y_mask==1
+     mask(True=,False=):
+      -  y_mask : y_mask==1
       -  y_true  (not NaN/Inf)
     """
     y_true = _ensure_2d_y(y_true).float()
@@ -357,23 +357,23 @@ def masked_mse_loss(
     y_mask: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """
-     masked MSE：
+     masked MSE:
       -  mask=1  y
-      -  NaN  0 ， eff_mask
-     loss。
+      -  NaN  0 , eff_mask
+     loss.
     """
     pred = _ensure_2d_y(pred).float()
     y = _ensure_2d_y(y).float()
 
     if pred.device != y.device:
-        raise RuntimeError(f"pred  y  device：{pred.device} vs {y.device}")
+        raise RuntimeError(f"pred  y  device:{pred.device} vs {y.device}")
 
     if y_mask is None:
         y_mask = torch.ones_like(y, dtype=torch.float32, device=y.device)
     else:
         y_mask = _ensure_2d_y(y_mask).float()
         if y_mask.device != y.device:
-            raise RuntimeError(f"y_mask  y  device：{y_mask.device} vs {y.device}")
+            raise RuntimeError(f"y_mask  y  device:{y_mask.device} vs {y.device}")
 
     finite = torch.isfinite(y).float()
     eff_mask = y_mask * finite
@@ -391,17 +391,17 @@ def masked_mse_loss_with_stats(
     per_task_average: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-    ：
+    :
       loss:  tensor
-      loss_task: [4]  loss（ nan）
-      sq_err: [B,4] （）
-      eff_mask: [B,4]  mask（float）
+      loss_task: [4]  loss( nan)
+      sq_err: [B,4] ()
+      eff_mask: [B,4]  mask(float)
     """
     y_pred = _ensure_2d_y(y_pred).float()
     y_true = _ensure_2d_y(y_true).float()
 
     if y_pred.device != y_true.device:
-        raise RuntimeError(f"y_pred  y_true  device：{y_pred.device} vs {y_true.device}")
+        raise RuntimeError(f"y_pred  y_true  device:{y_pred.device} vs {y_true.device}")
 
     if y_mask is None:
         y_mask = torch.ones_like(y_true, dtype=torch.float32, device=y_true.device)
@@ -447,7 +447,7 @@ def mse_loss_ignore_masked(
     per_task_average: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-    。
+    .
     """
     return masked_mse_loss_with_stats(
         y_pred=y_pred,
@@ -467,11 +467,11 @@ def masked_mse_loss_ignore_masked(
     per_task_average: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-     masked MSE 。
-     masked MSE：
+     masked MSE .
+     masked MSE:
       -  mask=1  y_true
-      - denom_eps / require_nonzero_denom ， masked MSE
-    。
+      - denom_eps / require_nonzero_denom , masked MSE
+    .
     """
     del denom_eps, require_nonzero_denom
     return masked_mse_loss_with_stats(
@@ -491,29 +491,29 @@ def relative_mse_loss_ignore_masked(
     per_task_average: bool = False,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-     masked relative MSE：
+     masked relative MSE:
       relative_sq_err = (y_pred - y_true)^2 / max(y_true^2, denom_eps)
 
-    ：
+    :
       - y_mask == 1
       - y_true
-      -  require_nonzero_denom=True ， |y_true| > denom_eps
+      -  require_nonzero_denom=True , |y_true| > denom_eps
 
-     masked_mse_loss_with_stats ：
+     masked_mse_loss_with_stats :
       loss, loss_task, relative_sq_err, eff_mask
     """
     y_pred = _ensure_2d_y(y_pred).float()
     y_true = _ensure_2d_y(y_true).float()
 
     if y_pred.device != y_true.device:
-        raise RuntimeError(f"y_pred  y_true  device：{y_pred.device} vs {y_true.device}")
+        raise RuntimeError(f"y_pred  y_true  device:{y_pred.device} vs {y_true.device}")
 
     if y_mask is None:
         y_mask = torch.ones_like(y_true, dtype=torch.float32, device=y_true.device)
     else:
         y_mask = _ensure_2d_y(y_mask).float()
         if y_mask.device != y_true.device:
-            raise RuntimeError(f"y_mask  y_true  device：{y_mask.device} vs {y_true.device}")
+            raise RuntimeError(f"y_mask  y_true  device:{y_mask.device} vs {y_true.device}")
 
     finite = torch.isfinite(y_true).float()
     eff_mask = y_mask * finite
@@ -565,13 +565,13 @@ def r2_ignore_masked(
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
      R²: 1 - SS_res / SS_tot
-    （ masked； NaN/Inf； |y|<=denom_eps）
+    ( masked; NaN/Inf; |y|<=denom_eps)
     """
     y_pred = _ensure_2d_y(y_pred).float()
     y_true = _ensure_2d_y(y_true).float()
 
     if y_pred.device != y_true.device:
-        raise RuntimeError(f"y_pred  y_true  device：{y_pred.device} vs {y_true.device}")
+        raise RuntimeError(f"y_pred  y_true  device:{y_pred.device} vs {y_true.device}")
 
     eff_mask = make_effective_mask(y_true=y_true, y_mask=y_mask)
     if require_nonzero_denom:
@@ -632,14 +632,14 @@ def train_step(
     auto_move_to_model_device: bool = True,
 ) -> Dict[str, Any]:
     """
-     batch ：
+     batch :
       -  x_vec / y_true / y_mask  model  device
-      -  masked MSE Loss（ masked ）
-      - R²（ masked）
+      -  masked MSE Loss( masked )
+      - R²( masked)
 
-    ：
-      - denom_eps / require_nonzero_denom_for_loss ，
-         masked MSE  loss 。
+    :
+      - denom_eps / require_nonzero_denom_for_loss ,
+         masked MSE  loss .
     """
     del denom_eps, require_nonzero_denom_for_loss
     model.train()
@@ -738,9 +738,9 @@ def eval_step(
     auto_move_to_model_device: bool = True,
 ) -> Dict[str, Any]:
     """
-    /：
+    /:
       -  x_vec / y_true / y_mask  model  device
-      -  masked MSE  R²， backward
+      -  masked MSE  R², backward
     """
     del denom_eps, require_nonzero_denom_for_loss
     model.eval()
@@ -796,7 +796,7 @@ def build_mlp(
     device: Optional[str | torch.device] = None,
 ) -> Tuple[MLP, torch.device]:
     """
-    ：
+    :
       model, device = build_mlp(...)
     """
     target_device = get_preferred_device(device)

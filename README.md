@@ -4,11 +4,11 @@ Enter one solute SMILES to predict absorption and emission wavelengths (nm), pho
 
 ## Run in Colab
 
-1. Upload the matching `flair-v7-colab.zip` to the root of My Drive.
-2. Upload [FLAIR_Colab.ipynb](FLAIR_Colab.ipynb) in Google Colab and run cell 1 once per runtime. Select CPU. Approve the Drive prompt if Colab asks.
+1. Upload the matching `flair-v7-colab-en.zip` to the root of My Drive.
+2. [Open FLAIR in Colab](https://colab.research.google.com/github/YCKevinZhao/OnlineModel-Predict/blob/main/FLAIR_Colab.ipynb) and run cell 1 once per runtime. Select CPU. Approve the Drive prompt if Colab asks.
 3. Edit the SMILES in cell 2 for a prediction table or cell 3 for heatmaps. Put one solvent SMILES per line between the triple quotes. In cell 2, leave the quotes empty to predict the default panel.
 
-The setup cell also accepts the ZIP at `/content/flair-v7-colab.zip` through Colab's Files upload. The deployment bundle contains the source code and the verified v7 runtime archive. Keep the Notebook and its matching ZIP together.
+The setup cell also accepts the ZIP at `/content/flair-v7-colab-en.zip` through Colab's Files upload. The deployment bundle contains the source code and the verified v7 runtime archive. Keep the Notebook and its matching ZIP together.
 
 ## Predict a solvent panel
 

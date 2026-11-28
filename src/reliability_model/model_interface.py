@@ -1,21 +1,21 @@
 """
-。
+.
 
-：
-- checkpoint  trainer.py ， mol_encoder / sol_encoder / fusion_encoder / mlp ；
--  data_loading.py  FluorSolventDataset ；
--  trainer.py  build_x_vec(batch, system)， system.mlp；
--  cfg.TARGET_NAMES / data_loading.TARGET_COLS ， [abs, emi, plqy, em]；
--  {"plqy", "emi", "em", "abs"} 。
+:
+- checkpoint  trainer.py , mol_encoder / sol_encoder / fusion_encoder / mlp ;
+-  data_loading.py  FluorSolventDataset ;
+-  trainer.py  build_x_vec(batch, system), system.mlp;
+-  cfg.TARGET_NAMES / data_loading.TARGET_COLS , [abs, emi, plqy, em];
+-  {"plqy", "emi", "em", "abs"} .
 
-：
-1.  model_interface.py。
-2. （data_loading.py、model_factory.py、trainer.py、MLP.py、define.py、model.py ）
-    Python import 。
-   ： MAIN_MODEL_ROOT ；
-   ，。
-3.  checkpoint  target_mean / target_std， checkpoint cfg  TRAIN_CSV 。
-    data/splits/deployment/deployment.csv  cv_fold 。
+:
+1.  model_interface.py.
+2. (data_loading.py,model_factory.py,trainer.py,MLP.py,define.py,model.py )
+    Python import .
+   : MAIN_MODEL_ROOT ;
+   ,.
+3.  checkpoint  target_mean / target_std, checkpoint cfg  TRAIN_CSV .
+    data/splits/deployment/deployment.csv  cv_fold .
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ def _insert_candidate_roots(checkpoint_path: Optional[str] = None) -> list[Path]
 
 
 def _import_main_modules(checkpoint_path: Optional[str] = None):
-    """，。"""
+    """,."""
     global _MAIN_IMPORTS_READY
     roots = _insert_candidate_roots(checkpoint_path)
 
@@ -123,14 +123,14 @@ def _import_main_modules(checkpoint_path: Optional[str] = None):
         from torch_geometric.loader import DataLoader as PyGDataLoader
     except Exception as e:
         msg = [
-            "。 MAIN_MODEL_ROOT ，",
-            "：data_loading.py、model_factory.py、trainer.py、MLP.py、define.py、model.py。",
+            ". MAIN_MODEL_ROOT ,",
+            ":data_loading.py,model_factory.py,trainer.py,MLP.py,define.py,model.py.",
             "",
-            "：",
+            ":",
         ]
         msg.extend([f"  - {p}" for p in roots])
         msg.append("")
-        msg.append(f"：{type(e).__name__}: {e}")
+        msg.append(f":{type(e).__name__}: {e}")
         raise ImportError("\n".join(msg)) from e
 
     _MAIN_IMPORTS_READY = True
@@ -147,9 +147,9 @@ _ORIGINAL_BUILD_MOL_ENCODER = None
 
 class _GraphTransformerOnlineMOREAdapterOnlyEncoder(nn.Module):
     """
-     run_model_training_workflow.py  adapter_only ：
-    - mol_vec  online MORE graph vector  LayerNorm adapter ；
-    -  Graph Transformer  atom tokens， token-level fusion self-attention 。
+     run_model_training_workflow.py  adapter_only :
+    - mol_vec  online MORE graph vector  LayerNorm adapter ;
+    -  Graph Transformer  atom tokens, token-level fusion self-attention .
     """
 
     def __init__(self, graph_encoder, more_encoder, more_adapter_cls):
@@ -189,8 +189,8 @@ def _needs_more_only_patch(solute_encoder_type: object) -> bool:
 
 def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
     """
-     HPO noGT / adapter_only  run_model_training_workflow.py  monkey patch 。
-     checkpoint  invoke ， patch。
+     HPO noGT / adapter_only  run_model_training_workflow.py  monkey patch .
+     checkpoint  invoke , patch.
     """
     global _PATCHED_MORE_ONLY, _ORIGINAL_BUILD_MOL_ENCODER
 
@@ -201,13 +201,13 @@ def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
         return
 
     if not hasattr(mf, "_build_mol_encoder"):
-        raise AttributeError("model_factory.py  _build_mol_encoder， adapter_only 。")
+        raise AttributeError("model_factory.py  _build_mol_encoder, adapter_only .")
     if not hasattr(mf, "_build_graph_transformer_encoder"):
-        raise AttributeError("model_factory.py  _build_graph_transformer_encoder， adapter_only 。")
+        raise AttributeError("model_factory.py  _build_graph_transformer_encoder, adapter_only .")
     if not hasattr(mf, "OnlineMOREGraphEncoder"):
-        raise AttributeError("model_factory.py  OnlineMOREGraphEncoder， adapter_only 。")
+        raise AttributeError("model_factory.py  OnlineMOREGraphEncoder, adapter_only .")
     if not hasattr(mf, "MORELayerNormAdapter"):
-        raise AttributeError("model_factory.py  MORELayerNormAdapter， adapter_only 。")
+        raise AttributeError("model_factory.py  MORELayerNormAdapter, adapter_only .")
 
     _ORIGINAL_BUILD_MOL_ENCODER = mf._build_mol_encoder
 
@@ -221,7 +221,7 @@ def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
         allow_missing_more = bool(getattr(cfg, "ALLOW_MISSING_MORE_WEIGHT_FOR_CHECKPOINT_LOAD", False))
         if (more_weight_path is None or str(more_weight_path).strip() == "") and not allow_missing_more:
             raise ValueError(
-                "adapter_only / noGT  MORE_WEIGHT_PATH， 'MORE.pth'。"
+                "adapter_only / noGT  MORE_WEIGHT_PATH, 'MORE.pth'."
             )
 
         more_encoder = mf.OnlineMOREGraphEncoder(
@@ -254,7 +254,7 @@ def _patch_more_only_encoder_if_needed(mf, solute_encoder_type: object) -> None:
 
 
 def _torch_load(path: str | Path, map_location):
-    """ PyTorch  torch.load。"""
+    """ PyTorch  torch.load."""
     try:
         return torch.load(path, map_location=map_location, weights_only=False)
     except TypeError:
@@ -299,7 +299,7 @@ def _first_tensor_shape(state_dict: object, predicate) -> Optional[Tuple[int, ..
 
 
 def _infer_more_hparams_from_state(mol_state: object, cfg_dict: dict) -> None:
-    """ mol_encoder.state_dict  MORE ， checkpoint。"""
+    """ mol_encoder.state_dict  MORE , checkpoint."""
     if not isinstance(mol_state, dict):
         return
 
@@ -362,7 +362,7 @@ def _infer_mol_graph_dim_from_checkpoint_cfg(cfg_dict: dict) -> Optional[int]:
 
 
 def _infer_readout_cfg_from_state(mol_state: object, cfg_dict: dict) -> None:
-    """ checkpoint  GRAPH_TRANSFORMER_READOUT_*，。"""
+    """ checkpoint  GRAPH_TRANSFORMER_READOUT_*,."""
     if not isinstance(mol_state, dict):
         return
     keys = _state_dict_keys(mol_state)
@@ -397,10 +397,10 @@ def _checkpoint_has_more_state(ckpt: dict) -> bool:
 
 def _infer_architecture_from_checkpoint_state(ckpt: dict, cfg_dict: dict, raw_cfg: dict) -> None:
     """
-     trainer  cfg  checkpoint ：
-    -  mol_encoder  MORE / noGT / self-readout；
-    -  MLP_INPUT_DIM  adapter_only  gt_concat ；
-    -  checkpoint cfg 。
+     trainer  cfg  checkpoint :
+    -  mol_encoder  MORE / noGT / self-readout;
+    -  MLP_INPUT_DIM  adapter_only  gt_concat ;
+    -  checkpoint cfg .
     """
     mol_state = ckpt.get("mol_encoder")
     if not isinstance(mol_state, dict):
@@ -444,13 +444,13 @@ def _resolve_existing_path(
 ) -> Optional[str]:
     if raw_path is None:
         if required:
-            raise FileNotFoundError(f"{description}。")
+            raise FileNotFoundError(f"{description}.")
         return None
 
     raw = str(raw_path).strip().strip('"').strip("'")
     if raw == "" or raw.lower() in {"none", "nan", "null"}:
         if required:
-            raise FileNotFoundError(f"{description}。")
+            raise FileNotFoundError(f"{description}.")
         return None
 
     raw = os.path.expandvars(os.path.expanduser(raw))
@@ -498,7 +498,7 @@ def _resolve_existing_path(
     if required:
         tried = "\n".join([f"  - {c}" for c in candidates])
         raise FileNotFoundError(
-            f"{description}: {raw}\n：\n{tried}"
+            f"{description}: {raw}\n:\n{tried}"
         )
     return str(candidates[0]) if candidates else raw
 
@@ -610,7 +610,7 @@ def _cfg_from_checkpoint(ckpt: dict, checkpoint_path: str, device: torch.device)
     if isinstance(raw_cfg, dict):
         cfg_dict.update(raw_cfg)
     else:
-        raise ValueError("checkpoint  cfg  dict / SimpleNamespace，。")
+        raise ValueError("checkpoint  cfg  dict / SimpleNamespace,.")
 
     _infer_architecture_from_checkpoint_state(ckpt, cfg_dict, raw_cfg)
 
@@ -715,8 +715,8 @@ def _load_target_stats(dl, cfg: SimpleNamespace, ckpt: dict, checkpoint_path: st
             dummy = pd.DataFrame()
             return mean, std, dummy
         raise FileNotFoundError(
-            " checkpoint  target_mean / target_std， cfg.TRAIN_CSV。\n"
-            " data/splits/deployment/deployment.csv ， MAIN_MODEL_ROOT。\n"
+            " checkpoint  target_mean / target_std, cfg.TRAIN_CSV.\n"
+            " data/splits/deployment/deployment.csv , MAIN_MODEL_ROOT.\n"
             f"checkpoint: {checkpoint_path}\n"
             f"cfg.TRAIN_CSV: {train_csv}"
         )
@@ -738,8 +738,8 @@ def _load_target_stats(dl, cfg: SimpleNamespace, ckpt: dict, checkpoint_path: st
         raise ValueError(f"target_mean/target_std : {mean.shape} vs {std.shape}")
     if mean.size != len(getattr(dl, "TARGET_COLS", ["abs", "emi", "plqy", "em"])):
         raise ValueError(
-            f"target_mean/target_std  {mean.size}， TARGET_COLS  "
-            f"{getattr(dl, 'TARGET_COLS', None)}。"
+            f"target_mean/target_std  {mean.size}, TARGET_COLS  "
+            f"{getattr(dl, 'TARGET_COLS', None)}."
         )
     std = np.where(np.isfinite(std) & (std > 0), std, 1.0).astype(np.float32)
     mean = np.where(np.isfinite(mean), mean, 0.0).astype(np.float32)
@@ -831,7 +831,7 @@ def _strip_module_prefix(state_dict: dict) -> dict:
 
 def _load_state(module, state_dict, name: str, strict: bool = True) -> None:
     if state_dict is None:
-        raise KeyError(f"checkpoint  {name} 。")
+        raise KeyError(f"checkpoint  {name} .")
     try:
         module.load_state_dict(state_dict, strict=strict)
     except RuntimeError:
@@ -851,7 +851,7 @@ def _set_eval(system: SimpleNamespace) -> None:
 
 
 def _cfg_get(name: str, default=None):
-    """ reliability config.py ； default。"""
+    """ reliability config.py ; default."""
     try:
         import config as reliability_config
         return getattr(reliability_config, name, default)
@@ -865,10 +865,10 @@ def _set_if_not_none(cfg_dict: dict, key: str, value) -> None:
 
 
 def _make_training_cfg(train_csv: str, val_csv: str, test_csv: str, fold_idx: int, model_dir: str) -> SimpleNamespace:
-    """ fold  cfg。
+    """ fold  cfg.
 
-     config.CV_BASE_CHECKPOINT  cfg ；，
-    model_interface.py ， config.py  CV_* 。
+     config.CV_BASE_CHECKPOINT  cfg ;,
+    model_interface.py , config.py  CV_* .
     """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     base_ckpt_path = _cfg_get("CV_BASE_CHECKPOINT", None)
@@ -1004,13 +1004,13 @@ def _set_global_seed(seed: int) -> None:
 
 class MyPredictionModel:
     """
-    。
+    .
 
-    ：
+    :
     - MyPredictionModel.load(best_path)
     - model.predict(solute_mol, solvent_mol, smiles, solvent)
 
-    fit / save ；scaffold  cv ， scaffold training_info.pkl  train_reliability / evaluate。
+    fit / save ;scaffold  cv , scaffold training_info.pkl  train_reliability / evaluate.
     """
 
     def __init__(
@@ -1038,9 +1038,9 @@ class MyPredictionModel:
 
     def fit(self, train_records, y_train: Dict[str, object], fold_idx: Optional[int] = None):
         raise NotImplementedError(
-            " fit(train_records, y_train)。 "
-            "MyPredictionModel.train_from_csv(train_csv, val_csv, fold_idx, model_dir)，"
-            " data_loading/model_factory/trainer  DataLoader 。"
+            " fit(train_records, y_train). "
+            "MyPredictionModel.train_from_csv(train_csv, val_csv, fold_idx, model_dir),"
+            " data_loading/model_factory/trainer  DataLoader ."
         )
 
     @classmethod
@@ -1052,9 +1052,9 @@ class MyPredictionModel:
         model_dir: str = "models",
         test_csv: Optional[str] = None,
     ):
-        """ fold， checkpoint 。
+        """ fold, checkpoint .
 
-        ；/ config.CV_BASE_CHECKPOINT  config.py  CV_* 。
+        ;/ config.CV_BASE_CHECKPOINT  config.py  CV_* .
         """
         dl, mf, tr, _ = _import_main_modules(None)
         cfg = _make_training_cfg(
@@ -1121,9 +1121,9 @@ class MyPredictionModel:
         _log("[MainModel] main model modules imported")
         ckpt = _torch_load(checkpoint_path, map_location=device)
         if not isinstance(ckpt, dict):
-            raise ValueError(f"{checkpoint_path}  dict checkpoint，。")
+            raise ValueError(f"{checkpoint_path}  dict checkpoint,.")
         if "cfg" not in ckpt:
-            raise ValueError(f"{checkpoint_path}  cfg，。")
+            raise ValueError(f"{checkpoint_path}  cfg,.")
 
         cfg = _cfg_from_checkpoint(ckpt, checkpoint_path=checkpoint_path, device=device)
         _log("[MainModel] checkpoint cfg resolved")
@@ -1175,7 +1175,7 @@ class MyPredictionModel:
 
         if getattr(system, "use_fusion_self_attention", False):
             if ckpt.get("fusion_encoder") is None:
-                raise KeyError("checkpoint  fusion_encoder， cfg  fusion self-attention。")
+                raise KeyError("checkpoint  fusion_encoder, cfg  fusion self-attention.")
             _load_state(system.fusion_encoder, ckpt.get("fusion_encoder"), "fusion_encoder", strict=False)
 
         _set_eval(system)
@@ -1202,9 +1202,9 @@ class MyPredictionModel:
         solvent: Optional[str] = None,
     ) -> Dict[str, float]:
         if self.system is None or self.cfg is None:
-            raise RuntimeError("。 MyPredictionModel.load(path)。")
+            raise RuntimeError(". MyPredictionModel.load(path).")
         if self.dl is None or self.tr is None or self.PyGDataLoader is None:
-            raise RuntimeError("。")
+            raise RuntimeError(".")
 
         if smiles is None and solute_mol is not None:
             smiles = Chem.MolToSmiles(solute_mol)
@@ -1238,7 +1238,7 @@ class MyPredictionModel:
 
         if pred_scaled.size != target_mean.size:
             raise ValueError(
-                f"={pred_scaled.size}，target_mean/std ={target_mean.size}，。"
+                f"={pred_scaled.size},target_mean/std ={target_mean.size},."
             )
 
         pred_raw = pred_scaled * target_std + target_mean
@@ -1259,7 +1259,7 @@ class MyPredictionModel:
 
     def save(self, path: str):
         raise NotImplementedError(
-            "； trainer.py  best_model.pt。"
+            "; trainer.py  best_model.pt."
         )
 
 
@@ -1269,7 +1269,7 @@ MyGNNModel = MyPredictionModel
 
 
 def predict_with_model(model, record: Dict) -> Dict[str, float]:
-    """。"""
+    """."""
     solute_mol = record.get("solute_mol")
     solvent_mol = record.get("solvent_mol")
     smiles = record.get("smiles")
