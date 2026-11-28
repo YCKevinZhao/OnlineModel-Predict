@@ -1,44 +1,69 @@
-# Molecular Optical Property Prediction Platform
+# FLAIR single-molecule prediction
 
-This repository contains the public single-molecule inference code used by the
-FLAIR Google Colab workflow. Given a solute SMILES and a solvent SMILES, the
-workflow predicts:
+Enter a solute SMILES and a solvent SMILES to predict absorption and emission
+wavelengths (nm), photoluminescence quantum yield (fraction), and the base-10
+logarithm of the molar extinction coefficient. The predictor averages the five
+FLAIR v7 deployment checkpoints. Extra Trees trial 52 estimates the absolute
+error (`pre_AE`) for each property. Use PreAE to assess expected error size.
 
-- absorption wavelength (`Abs`, nm)
-- emission wavelength (`Emi`, nm)
-- photoluminescence quantum yield (`PLQY`)
-- log10 molar extinction coefficient (`log10(epsilon)`)
+## Set up the v7 runtime
 
-Each endpoint also receives a numeric `pre_AE` error-risk score. `pre_AE` is a
-risk-ranking and warning signal. It is not a calibrated confidence interval and
-must not be interpreted as causal evidence or a formal applicability-domain
-test.
-
-## Public Colab workflow
-
-1. Run the environment and model initialization cell once.
-2. Enter one solute SMILES and one solvent SMILES.
-3. Run the single-molecule prediction cell.
-
-The Colab workflow downloads a separately versioned runtime-asset archive,
-checks the archive SHA-256, verifies every extracted asset against
-`ASSET_MANIFEST.sha256`, and then invokes the formal prediction wrapper:
+Use Python 3.11 or newer. With PyTorch installed, install the remaining
+dependencies and the matching PyG `torch-scatter` wheel. The installer uses the
+active PyTorch version and works in Colab.
 
 ```bash
-python scripts/04_predict_single.py --smiles "CCO" --solvent "O"
+python scripts/install_colab_dependencies.py
+python scripts/colab_setup.py --archive /path/to/flair-v7-et-runtime.zip --sha256 YOUR_ARCHIVE_SHA256
+python scripts/04_predict_single.py --check
 ```
 
-The five main-model checkpoints are loaded strictly and their predictions are
-averaged before the property-specific reliability model is evaluated.
+For a Google Drive copy of the same ZIP, use `--file-id` in place of
+`--archive`. Use the SHA-256 supplied with the matching archive. The ZIP
+contains the five deployment checkpoints, MORE, ET trial 52, the deployment
+reference and the ET calibration features. The first run builds the reference
+cache under `data/cache/`.
 
-## Runtime assets
+## Predict and draw atom attention
 
-Large checkpoints and deployment data are intentionally excluded from Git.
-The public Colab notebook supplies the versioned Google Drive file ID and
-expected archive SHA-256 to `scripts/colab_setup.py`.
+```bash
+python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --attention-map outputs/attention.png
+```
 
-## Reproducibility boundary
+Both molecules use the same color scale. The attention shares sum to 100%
+across solute atoms, solvent atoms and the CLS token. The source is the last fusion layer's
+outgoing CLS attention, averaged over all heads and the five deployment folds.
+It describes the model's internal attention in a single prediction.
 
-The source revision, runtime-asset version, and archive SHA-256 form one release
-unit. Do not mix code, checkpoints, reliability models, caches, calibration
-features, or deployment data from different releases.
+- Add `--json` for predictions, PreAE, canonical SMILES, group shares, the
+  solvent share among molecular atoms, and per-atom attention with the
+  standard deviation across fold means. Atom indices are 1-based and match
+  the figure.
+- Set `--attention-max-percent 20` (or another common upper limit) across runs
+  to compare colors between figures. The upper tick carries a `+` if values reach
+  beyond the scale. JSON keeps the full values.
+- Omit `--attention-map` for the prediction table alone.
+
+## Display the figure in Colab
+
+Run this cell from the updated repository after installing dependencies and
+assets.
+
+```python
+import subprocess
+import sys
+from IPython.display import Image, display
+
+solute_smiles = "CCO"  # @param {type:"string"}
+solvent_smiles = "O"  # @param {type:"string"}
+output = "outputs/attention.png"
+subprocess.run(
+    [
+        sys.executable, "scripts/04_predict_single.py",
+        "--smiles", solute_smiles, "--solvent", solvent_smiles,
+        "--attention-map", output,
+    ],
+    check=True,
+)
+display(Image(filename=output))
+```

@@ -219,9 +219,13 @@ __marimo__/
 
 # Colab runtime assets are distributed as a versioned archive, not through Git.
 /data/splits/deployment/
+/data/cache/
 /models/main_model/
 /models/pretrained/
 /models/reliability_model/
 /results/intermediate/
+/outputs/
+/ASSET_MANIFEST.sha256
+/ASSET_VERSION.json
 /*.zip
 /*.zip.sha256

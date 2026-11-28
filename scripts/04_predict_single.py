@@ -12,8 +12,8 @@ AE_DIR = ROOT / "src" / "reliability_model"
 PREDICT_SCRIPT = AE_DIR / "predict_single_with_ae.py"
 MAIN_MODEL_ROOT = ROOT / "src" / "main_model"
 BEST_DIR = ROOT / "models" / "main_model"
-AE_MODEL = ROOT / "models" / "reliability_model" / "reliability_rf_property_specific_hpo100_32features_solvent.pkl"
-DEPLOY_CACHE = ROOT / "models" / "reliability_model" / "prediction_deploy_cache_solvent32.pkl"
+AE_MODEL = ROOT / "models" / "reliability_model" / "ET_trial52.pkl"
+DEPLOY_CACHE = ROOT / "data" / "cache" / "prediction_deploy_cache_et.pkl"
 OFFLINE_FEATURE_CSV = ROOT / "results" / "intermediate" / "calibration_features_ae_pre.csv"
 
 
@@ -38,12 +38,13 @@ def prediction_python() -> Path:
         candidates.extend(conda_root / "envs" / name / "bin" / "python" for name in ("Pytorch", "MORE", "FLAIR"))
     checked: set[Path] = set()
     for candidate in candidates:
-        candidate = candidate.resolve()
+        # Resolving a venv symlink would make the probe run in the base Python.
+        candidate = candidate.absolute()
         if candidate in checked or not candidate.exists():
             continue
         checked.add(candidate)
         probe = subprocess.run(
-            [str(candidate), "-c", "import torch, torch_geometric, torch_scatter, rdkit, sklearn"],
+            [str(candidate), "-c", "import torch, torch_geometric, torch_scatter, rdkit, sklearn, PIL"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
@@ -51,9 +52,7 @@ def prediction_python() -> Path:
         if probe.returncode == 0:
             return candidate
     raise RuntimeError(
-        "No compatible Python environment was found. Activate the environment described in "
-        "environment/portable_cpu_commands.txt and ensure torch, torch_geometric, torch_scatter, "
-        "rdkit, and sklearn can be imported."
+        "No compatible Python environment was found. See the README for the runtime dependencies."
     )
 
 
@@ -61,19 +60,23 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Predict Abs/Emi/Plqy/log10(epsilon) from the mean of five main models "
-            "and report the numeric pre_AE error-risk score for each property."
+            "and report the Extra Trees pre_AE for each property."
         )
     )
     parser.add_argument("--smiles", default=None, help="Solute SMILES. If omitted, the inner script asks interactively.")
     parser.add_argument("--solvent", default=None, help="Solvent SMILES. If omitted, the inner script asks interactively.")
     parser.add_argument("--build_cache_only", action="store_true", help="Build deployment cache and exit.")
     parser.add_argument("--rebuild_cache", action="store_true", help="Rebuild deployment cache even if it already exists.")
-    parser.add_argument("--json", action="store_true", help="Print compact JSON only.")
+    parser.add_argument("--deploy-cache", type=Path, default=DEPLOY_CACHE, help="Deployment cache path.")
+    parser.add_argument("--attention-map", type=Path, metavar="PNG", help="Save a solute and solvent attention map.")
+    parser.add_argument("--attention-max-percent", type=float, metavar="PERCENT",
+                        help="Set the same color scale across runs. Defaults to an automatic scale.")
+    parser.add_argument("--json", action="store_true", help="Print JSON to stdout.")
     parser.add_argument("--check", action="store_true", help="Only check required files and print the command.")
     return parser.parse_args()
 
 
-def required_files(build_cache_only: bool) -> list[Path]:
+def required_files() -> list[Path]:
     files = [
         PREDICT_SCRIPT,
         MAIN_MODEL_ROOT / "data_loading.py",
@@ -82,7 +85,6 @@ def required_files(build_cache_only: bool) -> list[Path]:
         ROOT / "data" / "splits" / "deployment" / "deployment.csv",
         ROOT / "models" / "pretrained" / "MORE.pth",
         AE_MODEL,
-        DEPLOY_CACHE,
         OFFLINE_FEATURE_CSV,
     ]
     for fold in range(1, 6):
@@ -92,13 +94,13 @@ def required_files(build_cache_only: bool) -> list[Path]:
 
 def main() -> None:
     args = parse_args()
-    runtime_python = prediction_python()
-    missing = [path for path in required_files(args.build_cache_only) if not path.exists()]
+    missing = [path for path in required_files() if not path.is_file()]
     if missing:
         raise FileNotFoundError(
-            "Missing required files. Run Steps 1-3 before single-molecule prediction.\n"
+            "Missing required files. Install the FLAIR v7 ET runtime assets before predicting.\n"
             + "\n".join(f"  - {p}" for p in missing)
         )
+    runtime_python = prediction_python()
 
     cmd = [
         str(runtime_python),
@@ -110,18 +112,22 @@ def main() -> None:
         "--ae_model",
         str(AE_MODEL),
         "--deploy_cache",
-        str(DEPLOY_CACHE),
+        str(args.deploy_cache.expanduser().resolve()),
         "--offline_csv",
         str(OFFLINE_FEATURE_CSV),
     ]
-    if args.smiles:
+    if args.smiles is not None:
         cmd.extend(["--smiles", args.smiles])
-    if args.solvent:
+    if args.solvent is not None:
         cmd.extend(["--solvent", args.solvent])
     if args.build_cache_only:
         cmd.append("--build_cache_only")
     if args.rebuild_cache:
         cmd.append("--rebuild_cache")
+    if args.attention_map:
+        cmd.extend(["--attention-map", str(args.attention_map.expanduser().resolve())])
+    if args.attention_max_percent is not None:
+        cmd.extend(["--attention-max-percent", str(args.attention_max_percent)])
     if args.json:
         cmd.append("--json")
 
@@ -135,7 +141,9 @@ def main() -> None:
     env = dict(os.environ)
     env["MAIN_MODEL_ROOT"] = str(MAIN_MODEL_ROOT)
     env["MODEL_CODE_ROOT"] = str(MAIN_MODEL_ROOT)
-    subprocess.run(cmd, cwd=AE_DIR, env=env, check=True)
+    completed = subprocess.run(cmd, cwd=AE_DIR, env=env, check=False)
+    if completed.returncode:
+        raise SystemExit(completed.returncode)
 
 
 if __name__ == "__main__":
