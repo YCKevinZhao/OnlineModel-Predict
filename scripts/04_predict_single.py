@@ -64,11 +64,15 @@ def parse_args() -> argparse.Namespace:
         )
     )
     parser.add_argument("--smiles", default=None, help="Solute SMILES. If omitted, the inner script asks interactively.")
-    parser.add_argument("--solvent", default=None, help="Solvent SMILES. If omitted, the inner script asks interactively.")
+    parser.add_argument("--solvent", action="append", default=[],
+                        help="Solvent SMILES. Repeat this option or put one SMILES per line.")
     parser.add_argument("--build_cache_only", action="store_true", help="Build deployment cache and exit.")
     parser.add_argument("--rebuild_cache", action="store_true", help="Rebuild deployment cache even if it already exists.")
     parser.add_argument("--deploy-cache", type=Path, default=DEPLOY_CACHE, help="Deployment cache path.")
-    parser.add_argument("--attention-map", type=Path, metavar="PNG", help="Save a solute and solvent attention map.")
+    maps = parser.add_mutually_exclusive_group()
+    maps.add_argument("--attention-map", type=Path, metavar="PNG", help="Save one attention map with prediction.")
+    maps.add_argument("--attention-dir", type=Path, metavar="DIR",
+                      help="Save an attention map for each explicitly requested solvent.")
     parser.add_argument("--attention-max-percent", type=float, metavar="PERCENT",
                         help="Set the same color scale across runs. Defaults to an automatic scale.")
     parser.add_argument("--json", action="store_true", help="Print JSON to stdout.")
@@ -76,7 +80,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def required_files() -> list[Path]:
+def required_files(*, maps_only: bool = False) -> list[Path]:
     files = [
         PREDICT_SCRIPT,
         MAIN_MODEL_ROOT / "data_loading.py",
@@ -84,9 +88,9 @@ def required_files() -> list[Path]:
         MAIN_MODEL_ROOT / "trainer.py",
         ROOT / "data" / "splits" / "deployment" / "deployment.csv",
         ROOT / "models" / "pretrained" / "MORE.pth",
-        AE_MODEL,
-        OFFLINE_FEATURE_CSV,
     ]
+    if not maps_only:
+        files.extend([AE_MODEL, OFFLINE_FEATURE_CSV])
     for fold in range(1, 6):
         files.append(BEST_DIR / f"fold_{fold:02d}" / "best_model.pt")
     return files
@@ -94,7 +98,7 @@ def required_files() -> list[Path]:
 
 def main() -> None:
     args = parse_args()
-    missing = [path for path in required_files() if not path.is_file()]
+    missing = [path for path in required_files(maps_only=args.attention_dir is not None) if not path.is_file()]
     if missing:
         raise FileNotFoundError(
             "Missing required files. Install the FLAIR v7 ET runtime assets before predicting.\n"
@@ -118,14 +122,16 @@ def main() -> None:
     ]
     if args.smiles is not None:
         cmd.extend(["--smiles", args.smiles])
-    if args.solvent is not None:
-        cmd.extend(["--solvent", args.solvent])
+    for solvent in args.solvent:
+        cmd.extend(["--solvent", solvent])
     if args.build_cache_only:
         cmd.append("--build_cache_only")
     if args.rebuild_cache:
         cmd.append("--rebuild_cache")
     if args.attention_map:
         cmd.extend(["--attention-map", str(args.attention_map.expanduser().resolve())])
+    if args.attention_dir:
+        cmd.extend(["--attention-dir", str(args.attention_dir.expanduser().resolve())])
     if args.attention_max_percent is not None:
         cmd.extend(["--attention-max-percent", str(args.attention_max_percent)])
     if args.json:

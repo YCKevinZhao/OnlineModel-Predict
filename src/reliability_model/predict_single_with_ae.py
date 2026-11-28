@@ -22,9 +22,9 @@ from atom_attention import MoleculePair, predict_fold_with_attention, summarize_
 from data_utils import (
     build_solvent_tanimoto_reference,
     build_unique_tanimoto_reference,
+    canonical_smiles,
     get_morgan_fingerprint,
     get_scaffold_smiles,
-    max_tanimoto_to_train_set,
     mol_from_smiles,
     scaffold_novelty,
     scaffold_similarity,
@@ -41,12 +41,14 @@ DEPLOY_CACHE = ROOT / "data" / "cache" / "prediction_deploy_cache_et.pkl"
 PROPERTIES = ("abs", "emi", "plqy", "em")
 BASE_PREDICTION_TYPE = "mean_of_5_base_models_before_ae_prediction"
 FOLD_COUNT = 5
+DEFAULT_SOLVENT_COUNT = 10
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Predict optical properties and ET trial 52 PreAE.")
     parser.add_argument("--smiles", help="Solute SMILES. Prompted for when omitted.")
-    parser.add_argument("--solvent", help="Solvent SMILES. Prompted for when omitted.")
+    parser.add_argument("--solvent", action="append", default=[],
+                        help="Solvent SMILES. Repeat this option or enter one SMILES per line.")
     parser.add_argument("--split", choices=["ae"], default="ae")
     parser.add_argument("--best_dir", type=Path, default=ROOT / "models" / "main_model")
     parser.add_argument("--ae_model", type=Path, default=ET_MODEL)
@@ -54,22 +56,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--deploy_cache", type=Path, default=DEPLOY_CACHE)
     parser.add_argument("--build_cache_only", action="store_true")
     parser.add_argument("--rebuild_cache", action="store_true")
-    parser.add_argument("--attention-map", type=Path, metavar="PNG")
+    maps = parser.add_mutually_exclusive_group()
+    maps.add_argument("--attention-map", type=Path, metavar="PNG")
+    maps.add_argument("--attention-dir", type=Path, metavar="DIR")
     parser.add_argument("--attention-max-percent", type=float)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if args.attention_map and args.attention_map.suffix.lower() != ".png":
         parser.error("--attention-map expects a .png path.")
-    if args.attention_map and args.build_cache_only:
-        parser.error("--attention-map requires a prediction.")
+    if (args.attention_map or args.attention_dir) and args.build_cache_only:
+        parser.error("Attention output requires a prediction.")
     if args.attention_max_percent is not None:
-        if not args.attention_map or not 0 < args.attention_max_percent <= 100:
-            parser.error("--attention-max-percent requires --attention-map and a value in (0, 100].")
-    if not args.build_cache_only:
-        if args.smiles is None:
-            args.smiles = input("Solute SMILES: ").strip()
-        if args.solvent is None:
-            args.solvent = input("Solvent SMILES: ").strip()
+        if not (args.attention_map or args.attention_dir) or not 0 < args.attention_max_percent <= 100:
+            parser.error("--attention-max-percent requires attention output and a value in (0, 100].")
+    if not args.build_cache_only and args.smiles is None:
+        args.smiles = input("Solute SMILES: ").strip()
     return args
 
 
@@ -221,40 +222,24 @@ def load_or_build_latest_rank_ensemble_cache(
     return cache
 
 
-def latest_rank_ensemble_feature_row(
-    *,
-    smiles: str,
-    solvent: str,
-    prop: str,
-    base_value: float,
-    fold_values: np.ndarray,
-    cache: dict,
-) -> dict[str, float]:
+def solute_features(smiles: str, cache: dict) -> tuple[str, dict[str, float]]:
     reference = cache["reference"]
     mol = mol_from_smiles(smiles)
     scaffold = get_scaffold_smiles(mol)
     scaffold_count = float(reference["scaffold_counts"].get(scaffold, 0))
     row = {
-        "solute_max_tanimoto": (
-            max_tanimoto_to_train_set(mol, reference["mols"], reference["fps"])
-            if mol is not None
-            else 0.0
-        ),
         "solute_scaffold_novel": (
             scaffold_novelty(mol, reference["scaffold_set"]) if mol is not None else 1.0
         ),
         "solute_scaffold_similarity": (
             scaffold_similarity(mol, reference["scaffold_fps"]) if mol is not None else 0.0
         ),
-        "base_prediction": float(base_value),
         "solute_scaffold_in_train_and_val": 1.0 if scaffold_count > 0 else 0.0,
         "solute_scaffold_train_and_val_count": scaffold_count,
         "solute_scaffold_train_and_val_count_log1p": float(np.log1p(scaffold_count)),
         "solute_scaffold_train_and_val_count_sqrt": float(np.sqrt(scaffold_count)),
         "solute_scaffold_rare_in_train_and_val": 1.0 if 0 < scaffold_count <= 2 else 0.0,
         "solute_scaffold_common_in_train_and_val": 1.0 if scaffold_count >= 10 else 0.0,
-        "base_prediction_fold_std": float(np.std(fold_values, ddof=0)),
-        "base_prediction_fold_range": float(np.max(fold_values) - np.min(fold_values)),
     }
     row.update(
         tanimoto_neighborhood_features(
@@ -263,7 +248,17 @@ def latest_rank_ensemble_feature_row(
             reference["neighbor_scaffolds"],
         )
     )
-    row.update(solvent_reference_features(solvent, reference["solvent_tanimoto_reference"]))
+    return scaffold, row
+
+
+def property_feature_row(
+    scaffold: str, solvent: str, prop: str, fold_values: np.ndarray, cache: dict,
+) -> dict[str, float]:
+    row = {
+        "base_prediction": float(np.mean(fold_values)),
+        "base_prediction_fold_std": float(np.std(fold_values, ddof=0)),
+        "base_prediction_fold_range": float(np.max(fold_values) - np.min(fold_values)),
+    }
     stats = cache["calibration_stats_by_property"][prop]
     global_stats = stats["global"]
     scaffold_stats = stats["scaffold"]
@@ -314,54 +309,124 @@ def load_et_bundle(path: Path) -> dict:
     return bundle
 
 
-def predict_main_models(args: argparse.Namespace, pair: MoleculePair):
+def requested_solvents(entries: list[str]) -> list[str]:
+    solvents = {}
+    for entry in entries:
+        for line in entry.splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            canonical = canonical_smiles(text)
+            if not canonical:
+                raise ValueError(f"Invalid solvent SMILES: {text!r}")
+            solvents[canonical] = None
+    return list(solvents)
+
+
+def solvent_panel(requested: list[str], counts: dict[str, int]) -> list[str]:
+    ranked = sorted(counts, key=lambda solvent: (-counts[solvent], solvent))
+    return list(dict.fromkeys([*requested, *ranked[:DEFAULT_SOLVENT_COUNT]]))
+
+
+def predict_main_models(smiles, solvents, best_dir, *, pairs=()):
     predictions = []
-    attention = []
+    attention = [[] for _ in pairs]
+    frame = pd.DataFrame({config.SMILES_COLUMN: smiles, config.SOLVENT_COLUMN: solvents})
+    for prop in PROPERTIES:
+        frame[prop] = 0.0
+
     with tempfile.TemporaryDirectory(prefix="flair-query-") as folder:
-        query = str(Path(folder) / "query.csv")
-        row = {config.SMILES_COLUMN: args.smiles, config.SOLVENT_COLUMN: args.solvent}
-        row.update(dict.fromkeys(PROPERTIES, 0.0))
-        pd.DataFrame([row]).to_csv(query, index=False)
+        query = Path(folder) / "query.csv"
+        if pairs:
+            queries = []
+            for i in range(len(solvents)):
+                path = Path(folder) / f"pair-{i + 1:02d}.csv"
+                frame.iloc[[i]].to_csv(path, index=False)
+                queries.append(path)
+        else:
+            frame.to_csv(query, index=False)
+
         for fold in range(1, FOLD_COUNT + 1):
-            checkpoint = args.best_dir / f"fold_{fold:02d}" / "best_model.pt"
-            log(f"[Single Predict] loading main model fold {fold}/{FOLD_COUNT}")
+            checkpoint = best_dir / f"fold_{fold:02d}" / "best_model.pt"
+            log(f"[FLAIR] loading main model fold {fold}/{FOLD_COUNT}")
             model = MyPredictionModel.load(
                 str(checkpoint), train_csv_override=str(DEPLOYMENT_CSV), cv_fold_override=fold,
             )
-            if args.attention_map:
-                predicted, weights = predict_fold_with_attention(model, query, pair)
-                attention.append(weights)
+            if pairs:
+                fold_rows = []
+                for i, (path, pair) in enumerate(zip(queries, pairs, strict=True)):
+                    predicted, weights = predict_fold_with_attention(model, str(path), pair)
+                    fold_rows.append(predicted)
+                    attention[i].append(weights)
+                predicted = pd.concat(fold_rows, ignore_index=True)
             else:
-                predicted = predict_csv_with_checkpoint(model, query, batch_size=1)
-            if len(predicted) != 1:
-                raise ValueError("The main model could not build graphs for the solute–solvent pair.")
-            predictions.append([float(predicted.loc[0, f"pred_{prop}"]) for prop in PROPERTIES])
+                # Individual graph forwards keep results independent of panel order and size.
+                predicted = predict_csv_with_checkpoint(model, str(query), batch_size=1)
+            if predicted[config.SOLVENT_COLUMN].tolist() != solvents:
+                raise ValueError("The model could not build all requested solute–solvent graphs.")
+            predictions.append(predicted[[f"pred_{prop}" for prop in PROPERTIES]].to_numpy(dtype=float))
             del model
-    return np.asarray(predictions), attention
+    return np.stack(predictions, axis=1), attention
 
 
-def predict_properties(args: argparse.Namespace, bundle: dict, cache: dict, predictions: np.ndarray) -> dict:
+def predict_properties(
+    smiles: str, solvents: list[str], bundle: dict, cache: dict, predictions: np.ndarray,
+) -> list[dict]:
     member, = bundle["members"]
-    properties = {}
-    for prop, fold_values in zip(PROPERTIES, predictions.T):
-        pred_mean = float(np.mean(fold_values))
-        row = latest_rank_ensemble_feature_row(
-            smiles=args.smiles, solvent=args.solvent, prop=prop,
-            base_value=pred_mean, fold_values=fold_values, cache=cache,
-        )
-        feature_df = pd.DataFrame([row]).reindex(columns=bundle["feature_columns"], fill_value=0.0)
-        model = bundle["models"][member]["models"][prop]
-        predicted_log_ae = model.predict(feature_df.to_numpy(dtype=float))[0]
-        epsilon = bundle["epsilon_by_property"][prop]
-        properties[prop] = {
-            "prediction": pred_mean,
-            "pre_AE": max(float(np.exp(predicted_log_ae) - epsilon), 0.0),
-        }
-    return properties
+    scaffold, shared = solute_features(smiles, cache)
+    reference = cache["reference"]["solvent_tanimoto_reference"]
+    solvent_features = [solvent_reference_features(solvent, reference) for solvent in solvents]
+    results = [{} for _ in solvents]
+    for i, prop in enumerate(PROPERTIES):
+        rows = [
+            {**shared, **solvent_row, **property_feature_row(scaffold, solvent, prop, fold, cache)}
+            for solvent, solvent_row, fold in zip(
+                solvents, solvent_features, predictions[:, :, i], strict=True,
+            )
+        ]
+        features = pd.DataFrame(rows).reindex(columns=bundle["feature_columns"], fill_value=0.0)
+        estimator = bundle["models"][member]["models"][prop]
+        log_errors = estimator.predict(features.to_numpy(dtype=float))
+        errors = np.maximum(np.exp(log_errors) - bundle["epsilon_by_property"][prop], 0)
+        for result, row, error in zip(results, rows, errors, strict=True):
+            result[prop] = {"prediction": row["base_prediction"], "pre_AE": float(error)}
+    return results
 
 
-def predict_single(args: argparse.Namespace) -> dict:
-    pair = None if args.build_cache_only else MoleculePair.from_smiles(args.smiles, args.solvent)
+def attention_outputs(args, pairs, weights) -> list[dict]:
+    reports = [
+        summarize_attention(pair, np.stack(fold_weights), args.attention_max_percent)
+        for pair, fold_weights in zip(pairs, weights, strict=True)
+    ]
+    scale = max(report["color_scale_max_percent"] for report in reports)
+    for i, (pair, report) in enumerate(zip(pairs, reports, strict=True), start=1):
+        path = args.attention_map or args.attention_dir / f"attention-{i:02d}.png"
+        report["color_scale_max_percent"] = scale
+        write_attention_map(pair, report, path)
+        report["image"] = str(path)
+    return reports
+
+
+def predict_request(args: argparse.Namespace) -> dict:
+    requested = requested_solvents(args.solvent)
+    if not args.build_cache_only and not canonical_smiles(args.smiles):
+        raise ValueError(f"Invalid solute SMILES: {args.smiles!r}")
+
+    if args.attention_dir or args.attention_map:
+        if not requested:
+            raise ValueError("Enter at least one solvent SMILES for attention maps.")
+        if args.attention_map and len(requested) != 1:
+            raise ValueError("Use --attention-dir to plot multiple solvents.")
+        pairs = [MoleculePair.from_smiles(args.smiles, solvent) for solvent in requested]
+        predictions, weights = predict_main_models(args.smiles, requested, args.best_dir, pairs=pairs)
+        reports = attention_outputs(args, pairs, weights)
+        if args.attention_dir:
+            return {
+                "smiles": args.smiles,
+                "results": [{"solvent": solvent, "attention": report}
+                            for solvent, report in zip(requested, reports, strict=True)],
+            }
+
     bundle = load_et_bundle(args.ae_model)
     cache = load_or_build_latest_rank_ensemble_cache(
         offline_csv=args.offline_csv, train_and_val_csv=DEPLOYMENT_CSV,
@@ -377,34 +442,38 @@ def predict_single(args: argparse.Namespace) -> dict:
             "model_name": bundle["model_name"],
             "base_prediction_type": BASE_PREDICTION_TYPE,
         }
-    predictions, attention = predict_main_models(args, pair)
-    result = {
-        "smiles": args.smiles, "solvent": args.solvent,
-        "properties": predict_properties(args, bundle, cache, predictions),
-    }
     if args.attention_map:
-        report = summarize_attention(pair, np.stack(attention), args.attention_max_percent)
-        write_attention_map(pair, report, args.attention_map)
-        result["attention"] = {"image": str(args.attention_map), **report}
-    return result
+        properties, = predict_properties(args.smiles, requested, bundle, cache, predictions)
+        return {"smiles": args.smiles, "solvent": requested[0], "properties": properties,
+                "attention": reports[0]}
+
+    counts = cache["reference"]["solvent_tanimoto_reference"]["counts"]
+    solvents = solvent_panel(requested, counts)
+    predictions, _ = predict_main_models(args.smiles, solvents, args.best_dir)
+    return {
+        "smiles": args.smiles,
+        "results": [
+            {"solvent": solvent, "deployment_count": counts.get(solvent, 0), "properties": properties}
+            for solvent, properties in zip(
+                solvents, predict_properties(args.smiles, solvents, bundle, cache, predictions), strict=True,
+            )
+        ],
+    }
 
 
 def print_human_readable(result: dict) -> None:
     if result.get("status") == "cache_built":
         print(f"Deployment cache: {result['deploy_cache_path']}")
         return
-    print("\n=== Single Molecule Prediction ===")
-    print(f"solute : {result['smiles']}")
-    print(f"solvent: {result['solvent']}")
-    print(f"\n{'Property':<8} {'Prediction':>14} {'pre_AE':>14}")
-    for prop, item in result["properties"].items():
-        print(f"{prop:<8} {item['prediction']:>14.6g} {item['pre_AE']:>14.6g}")
-    if "attention" in result:
-        report = result["attention"]
-        shares = report["shares_percent"]
-        print(f"\nCLS attention: solute {shares['solute']:.2f}% | "
-              f"solvent {shares['solvent']:.2f}% | CLS self {shares['cls']:.2f}%")
-        print(f"Attention map: {report['image']}")
+    print(f"Solute: {result['smiles']}")
+    for row in result.get("results", [result]):
+        print(f"\nSolvent: {row['solvent']}")
+        if "properties" in row:
+            print(f"{'Property':<8} {'Prediction':>14} {'pre_AE':>14}")
+            for prop, item in row["properties"].items():
+                print(f"{prop:<8} {item['prediction']:>14.6g} {item['pre_AE']:>14.6g}")
+        if "attention" in row:
+            print(f"Attention map: {row['attention']['image']}")
 
 
 def main() -> None:
@@ -412,7 +481,7 @@ def main() -> None:
     try:
         with redirect_stdout(sys.stderr) if json_mode else nullcontext():
             args = parse_args()
-            result = predict_single(args)
+            result = predict_request(args)
     except ValueError as exc:
         raise SystemExit(f"Prediction failed: {exc}") from exc
     if args.json:

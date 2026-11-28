@@ -1,69 +1,35 @@
-# FLAIR single-molecule prediction
+# FLAIR v7 solvent panel
 
-Enter a solute SMILES and a solvent SMILES to predict absorption and emission
-wavelengths (nm), photoluminescence quantum yield (fraction), and the base-10
-logarithm of the molar extinction coefficient. The predictor averages the five
-FLAIR v7 deployment checkpoints. Extra Trees trial 52 estimates the absolute
-error (`pre_AE`) for each property. Use PreAE to assess expected error size.
+Enter one solute SMILES to predict absorption and emission wavelengths (nm), photoluminescence quantum yield (fraction), and log10 molar extinction coefficient. FLAIR averages five deployment checkpoints and estimates PreAE with Extra Trees trial 52.
 
-## Set up the v7 runtime
+## Run in Colab
 
-Use Python 3.11 or newer. With PyTorch installed, install the remaining
-dependencies and the matching PyG `torch-scatter` wheel. The installer uses the
-active PyTorch version and works in Colab.
+1. Upload the matching `flair-v7-colab.zip` to the root of My Drive.
+2. Upload [FLAIR_Colab.ipynb](FLAIR_Colab.ipynb) in Google Colab and run cell 1 once per runtime. Select CPU. Approve the Drive prompt if Colab asks.
+3. Edit the SMILES in cell 2 for a prediction table or cell 3 for heatmaps. Put one solvent SMILES per line between the triple quotes. In cell 2, leave the quotes empty to predict the default panel.
 
-```bash
-python scripts/install_colab_dependencies.py
-python scripts/colab_setup.py --archive /path/to/flair-v7-et-runtime.zip --sha256 YOUR_ARCHIVE_SHA256
-python scripts/04_predict_single.py --check
-```
+The setup cell also accepts the ZIP at `/content/flair-v7-colab.zip` through Colab's Files upload. The deployment bundle contains the source code and the verified v7 runtime archive. Keep the Notebook and its matching ZIP together.
 
-For a Google Drive copy of the same ZIP, use `--file-id` in place of
-`--archive`. Use the SHA-256 supplied with the matching archive. The ZIP
-contains the five deployment checkpoints, MORE, ET trial 52, the deployment
-reference and the ET calibration features. The first run builds the reference
-cache under `data/cache/`.
-
-## Predict and draw atom attention
+## Predict a solvent panel
 
 ```bash
-python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --attention-map outputs/attention.png
+python scripts/04_predict_single.py --smiles "CCO"
+python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --solvent "CC(C)=O"
 ```
 
-Both molecules use the same color scale. The attention shares sum to 100%
-across solute atoms, solvent atoms and the CLS token. The source is the last fusion layer's
-outgoing CLS attention, averaged over all heads and the five deployment folds.
-It describes the model's internal attention in a single prediction.
+The defaults are the 10 most frequent canonical solvents in the v7 deployment training reference. Counts use one row per recorded observation. A frequency tie uses alphabetical SMILES order. Explicit solvents appear first in input order. Equivalent SMILES share one row. Every nonduplicate solvent outside the default panel adds a row.
 
-- Add `--json` for predictions, PreAE, canonical SMILES, group shares, the
-  solvent share among molecular atoms, and per-atom attention with the
-  standard deviation across fold means. Atom indices are 1-based and match
-  the figure.
-- Set `--attention-max-percent 20` (or another common upper limit) across runs
-  to compare colors between figures. The upper tick carries a `+` if values reach
-  beyond the scale. JSON keeps the full values.
-- Omit `--attention-map` for the prediction table alone.
+## Draw atom attention
 
-## Display the figure in Colab
-
-Run this cell from the updated repository after installing dependencies and
-assets.
-
-```python
-import subprocess
-import sys
-from IPython.display import Image, display
-
-solute_smiles = "CCO"  # @param {type:"string"}
-solvent_smiles = "O"  # @param {type:"string"}
-output = "outputs/attention.png"
-subprocess.run(
-    [
-        sys.executable, "scripts/04_predict_single.py",
-        "--smiles", solute_smiles, "--solvent", solvent_smiles,
-        "--attention-map", output,
-    ],
-    check=True,
-)
-display(Image(filename=output))
+```bash
+python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --solvent "ClCCl" --attention-dir outputs/maps
 ```
+
+The map command draws one PNG per explicit solvent. The images in a request use a common color scale and show the attention shares for solute atoms, solvent atoms and the CLS token. The weights come from the last fusion layer's outgoing CLS attention, averaged over heads and deployment folds. They describe the model's internal attention.
+
+- Add `--json` to either command for machine-readable results.
+- Set `--attention-max-percent 20` to reuse the same color scale across different requests.
+
+## Use the CLI locally
+
+Use Python 3.11 or newer with PyTorch. Install the Python dependencies and matching PyG extension with `python scripts/install_colab_dependencies.py`. Run `scripts/colab_setup.py --archive` with the v7 runtime archive and its SHA-256 to install the assets. An existing copy can be checked with `python scripts/04_predict_single.py --check`. The first prediction builds the Reliability cache under `data/cache/`.
