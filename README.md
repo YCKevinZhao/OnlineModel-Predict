@@ -4,11 +4,13 @@ Enter one solute SMILES to predict absorption and emission wavelengths (nm), pho
 
 ## Run in Colab
 
-1. Upload the matching `flair-v7-colab-en.zip` to the root of My Drive.
-2. [Open FLAIR in Colab](https://colab.research.google.com/github/YCKevinZhao/OnlineModel-Predict/blob/main/FLAIR_Colab.ipynb) and run cell 1 once per runtime. Select CPU. Approve the Drive prompt if Colab asks.
-3. Edit the SMILES in cell 2 for a prediction table or cell 3 for heatmaps. Put one solvent SMILES per line between the triple quotes. In cell 2, leave the quotes empty to predict the default panel.
+1. [Open FLAIR in Colab](https://colab.research.google.com/github/YCKevinZhao/OnlineModel-Predict/blob/main/FLAIR_Colab.ipynb).
+2. Enter a solute SMILES and optionally a solvent SMILES, then click the play button. Leave the solvent blank for the default 10-solvent panel.
+3. For another prediction, change the inputs and run the same cell again.
 
-The setup cell accepts either the ZIP or the matching `flair-v7-colab-en-parts` folder in My Drive. It also accepts the ZIP at `/content/flair-v7-colab-en.zip` through Colab's Files upload. The deployment bundle contains the source code and the verified v7 runtime archive.
+The first run downloads the model and reference files from this repository's GitHub release and installs dependencies. It may take several minutes. A CPU runtime is sufficient; no Google Drive upload or mount is needed. A new Colab runtime repeats setup. The release archive contains model checkpoints and reference data.
+
+To draw atom attention maps, run the prediction cell first, then enter a solute and one solvent per line in the optional map cell.
 
 ## Predict a solvent panel
 
