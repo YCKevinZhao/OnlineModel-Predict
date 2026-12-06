@@ -305,7 +305,7 @@ def load_et_bundle(path: Path) -> dict:
         or bundle.get("base_prediction_type") != BASE_PREDICTION_TYPE
         or len(bundle.get("members", ())) != 1
     ):
-        raise ValueError(f"Expected the v7 ensemble-base Extra Trees model at {path}.")
+        raise ValueError(f"Expected the ensemble-base Extra Trees model at {path}.")
     return bundle
 
 

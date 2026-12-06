@@ -21,7 +21,7 @@ def sha256(path: Path) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Install and verify the FLAIR v7 ET runtime assets.")
+    parser = argparse.ArgumentParser(description="Install and verify the FLAIR ET runtime assets.")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file-id", help="Public Google Drive file ID.")
     source.add_argument("--archive", type=Path, help="Path to a local runtime ZIP.")
@@ -88,14 +88,14 @@ def main() -> None:
         members = safe_members(archive)
         version = json.loads(archive.read("ASSET_VERSION.json")).get("version")
         if version != ASSET_VERSION:
-            raise ValueError(f"Expected runtime assets {ASSET_VERSION}, got {version!r}")
+            raise ValueError("The runtime asset version does not match this installer.")
         bad_file = archive.testzip()
         if bad_file is not None:
             raise ValueError(f"ZIP CRC failure: {bad_file}")
         archive.extractall(ROOT, members=members)
 
     verify_manifest()
-    print("Runtime assets verified:", version)
+    print("Runtime assets verified.")
     if args.file_id and not args.keep_archive:
         archive_path.unlink()
 

@@ -101,7 +101,7 @@ def main() -> None:
     missing = [path for path in required_files(maps_only=args.attention_dir is not None) if not path.is_file()]
     if missing:
         raise FileNotFoundError(
-            "Missing required files. Install the FLAIR v7 ET runtime assets before predicting.\n"
+            "Missing required files. Install the FLAIR ET runtime assets before predicting.\n"
             + "\n".join(f"  - {p}" for p in missing)
         )
     runtime_python = prediction_python()
