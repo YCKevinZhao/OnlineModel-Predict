@@ -16,13 +16,7 @@ Each row represents a prediction for the current solute in one solvent. `Abs (nm
 
 ### Attention maps
 
-Run the prediction cell first. Then edit `solute_smiles` in the **Draw atom attention maps** cell and enter one solvent SMILES per line between the triple quotes in `solvent_smiles`, for example:
-
-```python
-solute_smiles = "CCO"
-solvent_smiles = '''O
-ClCCl'''
-```
+Run the prediction cell first. In the **Draw atom attention maps** cell, enter the solute in the `solute_smiles` input box and enter one or more solvents in the `solvent_smiles` input box, separated by commas. For example, `O, ClCCl` requests maps for water and dichloromethane. Enter at least one solvent.
 
 Click **▶** in that cell. One map appears per entered solvent; maps from the same run share a color scale. The output gives the PNG folder, and files can be downloaded from Colab's Files panel on the left. The maps show the model's internal attention allocation and should not be interpreted directly as causal contributions to experimental results.
 
