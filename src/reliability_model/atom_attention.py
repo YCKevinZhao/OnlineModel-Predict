@@ -124,7 +124,6 @@ _PALE = (224, 237, 249)
 _BLUE = (29, 93, 157)
 _INK = (26, 39, 56)
 _MUTED = (69, 86, 106)
-_SHARE_COLORS = ((55, 114, 173), (1, 124, 108), (194, 202, 212))
 
 
 def _heat_color(fraction: float) -> tuple[int, int, int]:
@@ -157,7 +156,7 @@ def _label(draw, at, text, size, *, color=_INK):
 
 def write_attention_map(pair: MoleculePair, report: dict, path: Path) -> None:
     scale = report["color_scale_max_percent"]
-    canvas = Image.new("RGB", (1320, 665), "white")
+    canvas = Image.new("RGB", (1320, 580), "white")
     draw = ImageDraw.Draw(canvas)
     _label(draw, (660, 21), "Solute and solvent atom attention", 45)
     _label(
@@ -182,18 +181,6 @@ def write_attention_map(pair: MoleculePair, report: dict, path: Path) -> None:
         _label(draw, (x, 512), tick, 20)
     _label(draw, (660, 544), "Attention per atom · shared color scale", 23, color=_MUTED)
 
-    shares = report["shares_percent"]
-    left, width = 150, 1020
-    for value, color in zip((shares["solute"], shares["solvent"], shares["cls"]), _SHARE_COLORS):
-        right = left + width * value / 100
-        if round(right) > round(left):
-            draw.rectangle((round(left), 593, round(right) - 1, 614), fill=color)
-        left = right
-    for x, text, key, color in zip(
-        (320, 660, 1000), ("Solute", "Solvent", "CLS self-attention"), ("solute", "solvent", "cls"),
-        (*_SHARE_COLORS[:2], _MUTED),
-    ):
-        _label(draw, (x, 626), f"{text} {shares[key]:.2f}%", 24, color=color)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".attention-", delete=False)
     temporary = Path(handle.name)

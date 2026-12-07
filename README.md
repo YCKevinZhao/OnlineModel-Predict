@@ -37,7 +37,7 @@ The defaults are the 10 most frequent canonical solvents in the deployment train
 python scripts/04_predict_single.py --smiles "CCOC(=O)C1=[N+]2C(=Cc3c(C)cc(C)n3[B-]2(F)F)C2=C1CCCC2" --solvent "O" --solvent "ClCCl" --attention-dir outputs/maps
 ```
 
-The map command draws one PNG per explicit solvent. The images in a request use a common color scale and show the attention shares for solute atoms, solvent atoms and the CLS token. The weights come from the last fusion layer's outgoing CLS attention, averaged over heads and deployment folds. They describe the model's internal attention.
+The map command draws one PNG per explicit solvent. The images in a request use a common color scale for solute and solvent atom attention. The weights come from the last fusion layer's outgoing CLS attention, averaged over heads and deployment folds. They describe the model's internal attention.
 
 - Add `--json` to either command for machine-readable results.
 - Set `--attention-max-percent 20` to reuse the same color scale across different requests.
