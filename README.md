@@ -5,7 +5,7 @@ Enter one solute SMILES to predict absorption and emission wavelengths (nm), pho
 ## Colab user guide
 
 1. [Open FLAIR in Colab](https://colab.research.google.com/github/YCKevinZhao/OnlineModel-Predict/blob/main/FLAIR_Colab.ipynb) and sign in to a Google account. If Colab warns that the notebook comes from GitHub, check the source and follow the prompt to run it.
-2. Enter a solute SMILES in `solute_smiles` in the **Predict FLAIR properties** cell. For example, `CCO` is ethanol. Enter a SMILES string, not a molecule name.
+2. Enter a solute SMILES in `solute_smiles` in the **Predict FLAIR properties** cell. For example, `CCOC(=O)C1=[N+]2C(=Cc3c(C)cc(C)n3[B-]2(F)F)C2=C1CCCC2`. Enter a SMILES string, not a molecule name.
 3. Leave `solvent_smiles` blank or enter one solvent SMILES, such as `O` for water or `ClCCl` for dichloromethane.
 4. Click **▶** on the left of the cell. The first run downloads about 351 MB of model and reference files, installs dependencies, and builds the reliability cache. This may take several minutes. No file upload or Google Drive mount is needed. A CPU runtime is sufficient.
 5. Once the table appears, change the inputs and click **▶** again to make another prediction. Files are reused in the same runtime; setup must run again if the runtime is reset or released.
@@ -25,8 +25,8 @@ If a SMILES is invalid, check its spelling, parentheses, and charges. If a map r
 ## Predict a solvent panel
 
 ```bash
-python scripts/04_predict_single.py --smiles "CCO"
-python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --solvent "CC(C)=O"
+python scripts/04_predict_single.py --smiles "CCOC(=O)C1=[N+]2C(=Cc3c(C)cc(C)n3[B-]2(F)F)C2=C1CCCC2"
+python scripts/04_predict_single.py --smiles "CCOC(=O)C1=[N+]2C(=Cc3c(C)cc(C)n3[B-]2(F)F)C2=C1CCCC2" --solvent "O" --solvent "CC(C)=O"
 ```
 
 The defaults are the 10 most frequent canonical solvents in the deployment training reference. Counts use one row per recorded observation. A frequency tie uses alphabetical SMILES order. Explicit solvents appear first in input order. Equivalent SMILES share one row. Every nonduplicate solvent outside the default panel adds a row.
@@ -34,7 +34,7 @@ The defaults are the 10 most frequent canonical solvents in the deployment train
 ## Draw atom attention
 
 ```bash
-python scripts/04_predict_single.py --smiles "CCO" --solvent "O" --solvent "ClCCl" --attention-dir outputs/maps
+python scripts/04_predict_single.py --smiles "CCOC(=O)C1=[N+]2C(=Cc3c(C)cc(C)n3[B-]2(F)F)C2=C1CCCC2" --solvent "O" --solvent "ClCCl" --attention-dir outputs/maps
 ```
 
 The map command draws one PNG per explicit solvent. The images in a request use a common color scale and show the attention shares for solute atoms, solvent atoms and the CLS token. The weights come from the last fusion layer's outgoing CLS attention, averaged over heads and deployment folds. They describe the model's internal attention.
