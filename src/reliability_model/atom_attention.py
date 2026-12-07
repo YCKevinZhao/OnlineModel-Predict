@@ -81,12 +81,6 @@ def summarize_attention(pair: MoleculePair, weights, scale_max_percent: float | 
     means = fold_means.mean(axis=0)
     spread = fold_means.std(axis=0)
     solvent_start = 1 + pair.solute.GetNumAtoms()
-    shares = {
-        "solute": float(means[1:solvent_start].sum()),
-        "solvent": float(means[solvent_start:].sum()),
-        "cls": float(means[0]),
-    }
-    atom_share = shares["solute"] + shares["solvent"]
     peak = float(means[1:].max())
     scale = min(100, max(1, 5 * ceil(peak / 5))) if scale_max_percent is None else scale_max_percent
     if not 0 < scale <= 100:
@@ -95,9 +89,6 @@ def summarize_attention(pair: MoleculePair, weights, scale_max_percent: float | 
         "method": "Final fusion layer: outgoing CLS attention",
         "folds": weights.shape[0],
         "heads_per_fold": weights.shape[1],
-        "shares_percent": shares,
-        "solvent_share_of_atom_attention_percent": (100 * shares["solvent"] / atom_share
-                                                     if atom_share else None),
         "solute": _molecule_summary(pair.solute, means[1:solvent_start], spread[1:solvent_start]),
         "solvent": _molecule_summary(pair.solvent, means[solvent_start:], spread[solvent_start:]),
         "color_scale_max_percent": scale,
